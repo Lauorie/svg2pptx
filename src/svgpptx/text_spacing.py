@@ -14,10 +14,9 @@ from typing import Optional
 
 from lxml import etree
 
-from .lengths import ABSOLUTE, DEFAULT_FONT_PX, font_size_px, parse_length
+from .lengths import EX_IN_EM, ABSOLUTE, DEFAULT_FONT_PX, font_size_px, parse_length
 
 GAP = "data-s2p-gap"   # on a tspan written by ``text_flow``: extra space after its characters, in user units
-EX_IN_EM = 0.5         # the x-height of a typical face; the real value depends on the font
 SPACING_LIMIT = 400_000  # ST_TextPoint: hundredths of a point
 
 

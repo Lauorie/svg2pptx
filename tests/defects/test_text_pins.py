@@ -28,39 +28,10 @@ def run(convert: Convert, attributes: str = "", content: str = "Abc", wrapper: s
 
 # --- text.position ----------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("x,y,size", [(100, 50, 20), (0, 0, 20), (30.5, 60.25, 20), (-20, 50, 20), (10, 80, 32), (5, 200, 10)])
-def test_position_in_user_units(convert: Convert, x: float, y: float, size: int) -> None:
-    box = only_box(convert(text(x=x, y=y, size=size))[1])
-    assert (box.x, box.y, box.h) == pytest.approx((x, y - ASCENT * size, 1.5 * size), abs=0.06)
 
 
-@pytest.mark.parametrize("attributes", ['x="30px" y="60px"', 'x="3e1" y="6e1"'])
-def test_position_with_px_and_exponent_syntax(convert: Convert, attributes: str) -> None:
-    box = only_box(convert(f'<text {attributes} font-size="20">Abc</text>')[1])
-    assert (box.x, box.y) == pytest.approx((30, 60 - ASCENT * 20), abs=0.06)
 
 
-def test_missing_x_and_y_default_to_zero(convert: Convert) -> None:
-    box = only_box(convert('<text font-size="20">Abc</text>')[1])
-    assert (box.x, box.y) == pytest.approx((0, -ASCENT * 20), abs=0.06)
-
-
-def test_dx_and_dy_on_the_text_shift_the_anchor(convert: Convert) -> None:
-    for attributes, dx, dy in (('dx="20" dy="10"', 20, 10), ('dx="2em" dy="1em"', 40, 20), ('dx="-5" dy="-5"', -5, -5)):
-        box = only_box(convert(text(attributes))[1])
-        assert (box.x, box.y) == pytest.approx((10 + dx, 50 + dy - ASCENT * 20), abs=0.06)
-
-
-def test_text_through_a_use_with_a_transform_is_translated(convert: Convert) -> None:
-    body = '<defs><text id="tt" x="10" y="50" font-size="20">Used</text></defs><use href="#tt" transform="translate(30,40)"/>'
-    box = only_box(convert(body)[1])
-    assert (box.x, box.y) == pytest.approx((40, 90 - ASCENT * 20), abs=0.06)
-
-
-def test_text_in_a_link_in_a_switch_and_in_a_nested_svg_is_drawn_once(convert: Convert) -> None:
-    assert [b.text for b in boxes(convert('<a href="http://example.com">' + text(content="Link") + "</a>")[1])] == ["Link"]
-    body = '<switch><text x="10" y="50" font-size="20" systemLanguage="fr">Salut</text>' + text(content="Hi") + "</switch>"
-    assert [b.text for b in boxes(convert(body)[1])] == ["Hi"]
 
 
 # --- text.tspan-positioning -------------------------------------------------------------------------

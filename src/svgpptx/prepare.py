@@ -29,6 +29,8 @@ from .text_encode import encode_texts
 from .text_marks import Plan
 from .text import split_stacked_texts, tag_rotated_texts
 from .text_baseline import resolve_baselines
+from .text_position import resolve_text_positions
+from .text_uses import inline_text_uses
 from .text_space import drop_undrawn_children, normalise_whitespace
 from .transforms import normalise_transforms
 from .text_flow import flatten_tspans
@@ -100,13 +102,15 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     if unsupported:
         logger.warning("unsupported SVG features: %s", ", ".join(unsupported))
     sanitised = sanitise_numbers(root)  # after the CSS: style declarations are attributes now; before everything that reads numbers
+    uses = inline_text_uses(root)  # before anything reads a text: a text drawn through <use> is an ordinary text from here on
+    uses += resolve_text_positions(root)  # and its position is in plain user units
     canvas = normalise_canvas(root)
     geometry = apply_css_geometry(root)  # CSS geometry properties become attributes, before the shape rules read them
     shapes = apply_shape_rules(root)
     dashes = limit_dashes(root)  # after the path data is normalised, before svg2ooxml expands the dashes
     transforms = normalise_transforms(root)
     elliptical = rounded_rects_to_paths(root)  # needs the final transforms
-    styled += normalise_font_weights(root)
+    styled += normalise_font_weights(root) + uses
     styled += drop_undrawn_children(root)  # before any text step: their characters are not text
     styled += normalise_whitespace(root)
     styled += inherit_text_anchor(root)

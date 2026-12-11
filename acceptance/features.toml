@@ -1001,9 +1001,26 @@ note = "overflow on a marker (clipping to the marker viewport). Pending: Default
 [[feature]]
 id = "text.position"
 group = "text"
-status = "pending"
-tests = []
-note = "x and y as plain numbers or px (also negative, fractional, missing = 0, with dx/dy, under a translated group) become one wrap=\"none\" frame with zero insets, anchor=\"t\", algn=\"l\", left edge = x, top = y - 0.8 em, height 1.5 em (pins in tests/defects/test_text_pins.py). Chromium's own Arial box starts 0.9 em above the baseline, so rendered ink may sit up to 0.1 em lower; ink position is not verified in PowerPoint. DEFECT: x/y in %, pt, em, in, mm are read as bare numbers (x=\"50%\" gives 50 px, a centred title at x=50% lands at 50 instead of 200): tests/defects/test_text_pending.py::test_text_x_with_units_and_percentages and siblings. Text through use with x/y or a g in use: see test_text_instantiated_by_use_with_an_offset and test_text_in_a_group_instantiated_by_use (also owned by structure.use)."
+status = "supported"
+tests = [
+  "tests/features/test_text_units.py::test_positions_with_units_as_chromium_resolves_them",
+  "tests/features/test_text_units.py::test_a_percentage_is_a_share_of_the_view_box",
+  "tests/features/test_text_units.py::test_the_ex_unit_is_half_an_em",
+  "tests/features/test_text_units.py::test_an_anchored_text_at_a_percentage",
+  "tests/features/test_text_units.py::test_units_from_a_style_sheet_class_in_a_group_and_under_a_transform",
+  "tests/features/test_text_units.py::test_stacked_lines_with_units",
+  "tests/features/test_text_units.py::test_a_text_drawn_through_use_is_moved_by_the_use",
+  "tests/features/test_text_units.py::test_every_use_draws_its_own_copy_and_inherits_from_the_use",
+  "tests/features/test_text_units.py::test_uses_of_groups_that_use_texts_and_of_symbols",
+  "tests/features/test_text_units.py::test_a_use_that_refers_to_itself_or_to_nothing_is_harmless",
+  "tests/features/test_text_units.py::test_position_in_user_units",
+  "tests/features/test_text_units.py::test_position_with_px_and_exponent_syntax",
+  "tests/features/test_text_units.py::test_missing_x_and_y_default_to_zero",
+  "tests/features/test_text_units.py::test_dx_and_dy_on_the_text_shift_the_anchor",
+  "tests/features/test_text_units.py::test_text_through_a_use_with_a_transform_is_translated",
+  "tests/features/test_text_units.py::test_text_in_a_link_in_a_switch_and_in_a_nested_svg_is_drawn_once",
+]
+note = "x and y (and dx / dy) of a text or tspan in any unit land where Chromium puts the first character (chromium_text_probes.POSITIONS, 17 forms): plain numbers and px, pt, pc, in, cm, mm, percentages of the viewport (x=\"50%\" of a 400 px canvas = 200; of the viewBox when there is one), em of the element's own font size (a tspan's 2em at its own 30 px = 60; a stacked line's dy=\"1.2em\" likewise), negative and fractional values, missing = 0; one dx / dy on the text is added to x / y. The result is one wrap=\"none\" frame with zero insets, anchor=\"t\", left edge (or centre / right edge with text-anchor) = x, top = y - 0.8 em, height 1.5 em, asserted to 0.06 px, also from a style-sheet font size, inside groups and under translate / scale. ex is taken as 0.5 em (Arial 0.53 em: 2ex of 20 px is 1.1 px off). A text drawn through <use> (directly, in a group, in a group that uses it, in a symbol without viewBox) is moved by the use's x / y and transform and inherits from the use; svg2ooxml dropped the offset and lost texts inside used groups, so such uses are written out as groups before conversion (svgpptx.text_uses). Chromium's own Arial box starts 0.9 em above the baseline, the frame 0.8 em: the convention of the converter, the baseline itself is where the SVG puts it in LibreOffice (checked by eye; PowerPoint not verified)."
 
 [[feature]]
 id = "text.anchor"

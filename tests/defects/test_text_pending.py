@@ -34,24 +34,7 @@ def displayed(box: Box) -> str:
 # --- text.position: x/y with units and percentages --------------------------------------------------
 # observed: "50%" is read as 50 px, "30pt" as 30 px, "2em" as 2 px, "1in" as 1 px. Chromium: 200, 40, 40, 96.
 
-@d("text x/y in %, pt, em, in, mm are read as bare user units")
-@pytest.mark.parametrize("x,expected", [("50%", 200.0), ("30pt", 40.0), ("2em", 40.0), ("1in", 96.0), ("10mm", 37.8)])
-def test_text_x_with_units_and_percentages(convert: Convert, x: str, expected: float) -> None:
-    box = only_box(convert(f'<text x="{x}" y="50" font-size="20">Abc</text>')[1])
-    assert box.x == pytest.approx(expected, abs=0.1)
 
-
-@d("text y in %, em, pt is read as bare user units")
-@pytest.mark.parametrize("y,expected", [("50%", 150.0), ("3em", 60.0), ("60pt", 80.0)])
-def test_text_y_with_units_and_percentages(convert: Convert, y: str, expected: float) -> None:
-    box = only_box(convert(f'<text x="10" y="{y}" font-size="20">Abc</text>')[1])
-    assert box.y == pytest.approx(expected - ASCENT * 20, abs=0.1)
-
-
-@d("a centred title at x=50% lands at x=50 instead of the middle of the canvas")
-def test_centred_text_at_fifty_percent(convert: Convert) -> None:
-    box = only_box(convert('<text x="50%" y="50%" font-size="20" text-anchor="middle">Mid</text>')[1])
-    assert box.x + box.w / 2 == pytest.approx(200, abs=0.1)
 
 
 # --- text.dominant-baseline -------------------------------------------------------------------------
@@ -72,11 +55,6 @@ def test_x_list_with_middle_anchor_centres_each_glyph(convert: Convert) -> None:
     glyphs = boxes(convert('<text x="100 150 200" y="50" font-size="20" text-anchor="middle">ABC</text>')[1])
     assert [round(g.x + g.w / 2, 1) for g in glyphs] == [100.0, 150.0, 200.0]
 
-
-@d("dy in em on a tspan with its own font-size uses the parent's size: 1.2em of 30 px should be 36 px, observed 24")
-def test_stacked_line_dy_in_em_uses_the_tspans_own_font_size(convert: Convert) -> None:
-    first, second = boxes(convert('<text x="100" y="50" font-size="20">A<tspan x="100" dy="1.2em" font-size="30">B</tspan></text>')[1])
-    assert second.y + ASCENT * 30 == pytest.approx(50 + 36, abs=0.1)
 
 
 # --- text.font-size ---------------------------------------------------------------------------------
@@ -262,17 +240,6 @@ def test_fill_rgba_alpha_on_text(convert: Convert) -> None:
 
 # --- cross-group contexts of text (the rows are owned by structure.* / nonrendered.*) ---------------
 
-@d("text pulled in with <use x= y=>: the use's offset is dropped (observed box at x=10, y=34; expected x=40, y=74)")
-def test_text_instantiated_by_use_with_an_offset(convert: Convert) -> None:
-    body = '<defs><text id="tt" x="10" y="50" font-size="20">Used</text></defs><use href="#tt" x="30" y="40"/>'
-    box = only_box(convert(body)[1])
-    assert (box.x, box.y) == pytest.approx((40, 90 - ASCENT * 20), abs=0.1)
-
-
-@d("a <g> holding text, instantiated with <use>, loses the text (a rect in the same g is kept): conversion fails 'nothing to draw'")
-def test_text_in_a_group_instantiated_by_use(convert: Convert) -> None:
-    body = '<defs><g id="gg"><text x="10" y="50" font-size="20">Used</text></g></defs><use href="#gg" x="30" y="40"/>'
-    assert [box.text for box in boxes(convert(body)[1])] == ["Used"]
 
 
 @d("visibility=hidden / display=none on a text still draws it")

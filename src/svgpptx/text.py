@@ -85,7 +85,7 @@ def _stacked_lines(text: etree._Element) -> Optional[List[Line]]:
         y += offset
         styling = {key: value for key, value in child.attrib.items() if key not in ("x", "y", "dy", "id")}
         lines.append((x, y, child.text, styling, list(child)))
-    return lines if len(lines) >= 2 else None
+    return lines or None  # a single positioned tspan too: the converter drops the text's y beside a tspan with x
 
 
 def split_stacked_texts(root: etree._Element) -> int:

@@ -19,8 +19,9 @@ ABSOLUTE: Mapping[str, float] = {"": 1.0, "px": 1.0, "pt": 4.0 / 3.0, "pc": 16.0
                                  "q": 96.0 / 101.6}
 FONT_RELATIVE = ("em", "rem")
 DEFAULT_FONT_PX = 16.0  # a browser's default font size, the root of every em
+EX_IN_EM = 0.5  # the x-height belongs to the face (Arial 0.53 em, Times New Roman 0.45 em); half an em is assumed
 FONT_KEYWORDS: Mapping[str, float] = {"xx-small": 9.0, "x-small": 10.0, "small": 13.0, "medium": 16.0, "large": 18.0,
-                                      "x-large": 24.0, "xx-large": 32.0}
+                                      "x-large": 24.0, "xx-large": 32.0, "xxx-large": 48.0}
 
 
 def parse_length(text: Optional[str]) -> Optional[Tuple[float, str]]:
@@ -51,6 +52,8 @@ def font_size_px(node: etree._Element) -> float:
             if parsed is None:
                 continue
             number, unit = parsed
+            if number < 0:
+                continue  # invalid: the inherited size stays
             if unit == "%":
                 size = size * number / 100.0
             elif unit in ABSOLUTE:
@@ -59,6 +62,8 @@ def font_size_px(node: etree._Element) -> float:
                 size = size * number
             elif unit == "rem":
                 size = DEFAULT_FONT_PX * number
+            elif unit == "ex":
+                size = size * number * EX_IN_EM
     return size
 
 

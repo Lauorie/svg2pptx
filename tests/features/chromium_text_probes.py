@@ -15,7 +15,7 @@ TextProbe = Tuple[str, str, Mapping[str, object]]
 VIEW = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 300" width="400" height="300">{}</svg>'
 _MEASURE_JS = """() => {
   const t = document.querySelector('text');
-  if (!t) return {chars: 0, texts: 0};
+  if (!t || !t.getNumberOfChars) return {chars: 0, texts: 0, foreign: !!t};
   const n = t.getNumberOfChars(), x = [], y = [], end = [], top = [], bottom = [], rotation = [];
   for (let i = 0; i < n; i++) {
     const p = t.getStartPositionOfChar(i), q = t.getEndPositionOfChar(i), e = t.getExtentOfChar(i);
@@ -24,7 +24,7 @@ _MEASURE_JS = """() => {
   let b = {x: 0, y: 0, width: 0, height: 0};
   try { b = t.getBBox(); } catch (error) {}
   const style = getComputedStyle(t);
-  return {chars: n, x: x, y: y, end: end, top: top, bottom: bottom, rotation: rotation, left: b.x, right: b.x + b.width,
+  return {chars: n, x0: x[0], y0: y[0], x: x, y: y, end: end, top: top, bottom: bottom, rotation: rotation, left: b.x, right: b.x + b.width,
           box_top: b.y, box_bottom: b.y + b.height, length: n ? t.getComputedTextLength() : 0, size: parseFloat(style.fontSize),
           weight: style.fontWeight, style: style.fontStyle, family: style.fontFamily, caps: style.fontVariantCaps,
           decoration: style.textDecorationLine, spacing: style.letterSpacing, fill: style.fill, visibility: style.visibility,
@@ -203,6 +203,27 @@ TEXT_PROBES += [(f"dx gap #{index}", body, {"x": starts}) for index, (body, star
 # (14.44 px of glyph + 10 px of spacing) ends on x, so its ink ends 10 px before x.
 TEXT_PROBES += [("letter spacing and text-anchor end", text(f'{ARIAL} text-anchor="end" letter-spacing="10"', "ABCD", x=100),
                  {"x": [4.42, 27.75, 51.09, 75.53], "end": [27.77, 51.11, 75.55, 100.0]})]
+
+
+# --- positions with units: (markup, x and y of the first character) -----------------------------------
+POSITIONS: List[Tuple[str, float, float]] = [
+    ('<text x="50%" y="50" font-size="20">Abc</text>', 200, 50), ('<text x="30pt" y="50" font-size="20">Abc</text>', 40, 50),
+    ('<text x="2em" y="50" font-size="20">Abc</text>', 40, 50), ('<text x="1in" y="50" font-size="20">Abc</text>', 96, 50),
+    ('<text x="10mm" y="50" font-size="20">Abc</text>', 37.8, 50), ('<text x="1cm" y="2pc" font-size="20">Abc</text>', 37.8, 32),
+    ('<text x="10" y="50%" font-size="20">Abc</text>', 10, 150), ('<text x="10" y="3em" font-size="20">Abc</text>', 10, 60),
+    ('<text x="10" y="60pt" font-size="20">Abc</text>', 10, 80), ('<text font-size="20">Abc</text>', 0, 0),
+    ('<text y="50" font-size="20"><tspan x="25%" y="10%">Abc</tspan></text>', 100, 30),
+    ('<text y="50" font-size="20"><tspan x="2em" font-size="30">Abc</tspan></text>', 60, 50),          # the em of the tspan
+    ('<text x="10" y="50" dx="5" dy="1em" font-size="20">Abc</text>', 15, 70),
+    ('<text x="10" y="50" dx="10%" dy="10%" font-size="20">Abc</text>', 50, 80),                        # shares of the viewport
+    ('<g font-size="40"><text x="1em" y="1em" font-size="50%">Abc</text></g>', 20, 20),                 # the text's own size
+    ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="400" height="300"><text x="50%" y="50%" font-size="20">Abc</text></svg>',
+     400, 300),                                                                                         # of the viewBox
+    ('<text x="2ex" y="50" font-size="20" font-family="Arial">Abc</text>', 21.13, 50),                  # Arial's x-height: 0.528 em
+]
+TEXT_PROBES += [(f"position #{index}", body, {"x0": float(x), "y0": float(y)}) for index, (body, x, y) in enumerate(POSITIONS)]
+# A text drawn through <use>: the use's x / y and transform move it; a use of a group draws the group's text.
+USED = '<defs><text id="tt" x="10" y="50" font-size="20">Used</text><g id="gg"><text x="10" y="50" font-size="20">Used</text></g></defs>'
 
 
 def main() -> int:
