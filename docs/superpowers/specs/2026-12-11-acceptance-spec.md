@@ -34,3 +34,5 @@
 2026-12-11 用户决定：阈值同意（`acceptance/thresholds.toml` 冻结，sha256 前 12 位 cae04f72d97b）；同意 git init 并按任务提交；执行方式 Subagent-driven。
 
 2026-12-11 用户决定（二）：坏位图统一丢弃并告警；新增边缘召回率门槛 `[ssim] edge_recall_min = 0.90`（阈值摘要变为 f7ef86c5fd7f，见 `acceptance/threshold_changes.md`）。
+
+2026-12-11 用户决定（三）：开发集只取官方 nanobanana 3 生成的 SVG（`banana3_official_9`、`banana3_official`、`banana3_official_images/svg-official`，共 25 张，`corpora/dev/`）。非官方渠道生成的 25 张（`banana3_images`、`banana3_svg`、`banana3_ms`）可能本身是坏的，不计入成绩，移到 `corpora/dev_unofficial/`，只用来检查"坏输入不崩溃、结构校验通过、有告警"。
