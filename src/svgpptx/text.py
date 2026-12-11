@@ -6,7 +6,7 @@
   It does copy an element's ``<title>`` into the ``descr`` of the shape it makes
   (and, for a text, also into the text as a run of its own), so the rotation and
   the anchor are written into a ``<title>`` here; after conversion the text box is
-  rotated and the stray run removed (see ``slide_fixes.apply_text_rotations``).
+  rotated and the stray run removed (see ``text_fixes.apply_text_rotations``).
 * svg2ooxml breaks a text with a ``dy``-shifted inline tspan (a sub- or
   superscript) into separate left-aligned boxes, losing the text's alignment,
   and ignores ``baseline-shift``. An inline tspan without ``dy`` stays a run of

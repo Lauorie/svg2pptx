@@ -1,6 +1,6 @@
 """Render converted PPTX files with LibreOffice and compare each with a reference picture.
 
-Usage: render_check.py OUT_DIR [--reference-dirs render preview]
+Usage: svgpptx-check OUT_DIR [--reference-dirs render preview]
 
 Reads OUT_DIR/pptx/*.pptx, writes OUT_DIR/pptx_render/<name>.png, a side-by-side
 sheet OUT_DIR/pptx_compare/<name>.png (reference left, PPTX right) and one line per
@@ -81,7 +81,7 @@ def find_reference(out: Path, name: str, reference_dirs: Sequence[str]) -> Optio
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("out", type=Path, help="output directory of svg_to_pptx.py")
+    parser.add_argument("out", type=Path, help="output directory of the svgpptx command")
     parser.add_argument("--reference-dirs", nargs="+", default=["render", "preview"],
                         help="sub-directories of OUT_DIR searched for <name>.png, in order")
     parser.add_argument("--timeout", type=int, default=900, help="seconds allowed for the LibreOffice run")
