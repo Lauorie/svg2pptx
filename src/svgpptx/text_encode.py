@@ -12,16 +12,19 @@ from typing import List, Optional, Tuple
 
 from lxml import etree
 
+from .css_font import TEXT_TRANSFORM
+from .geometry import tag
 from .lengths import font_size_px
 from .text_baseline import SHIFT, rise_percent
 from .text_fonts import east_asian_face, inherited
 from .text_marks import EMPTY_PARAGRAPH, EMPTY_RUN, RESERVED, ParagraphPlan, Plan, PlanTable, RunPlan, protect
 from .text_runs import SCRIPT_AUTO_SHRINK
 from .text_spacing import GAP, spacing_ratio
+from .text_style import CAPS, DECORATION, HIDDEN
 from .text_tree import XML_SPACE, Slot, positions_glyphs, slots, texts
 
 logger = logging.getLogger(__name__)
-CONSUMED = ("letter-spacing", GAP, SHIFT)  # read into the plans here; svg2ooxml must not apply its own idea of them
+CONSUMED = ("letter-spacing", GAP, SHIFT, HIDDEN, DECORATION, TEXT_TRANSFORM, CAPS)  # read into the plans here; svg2ooxml must not apply its own idea of them
 
 
 @dataclass(frozen=True)
@@ -33,11 +36,34 @@ class EncodeStats:
     plans: Tuple[Plan, ...] = ()  # the plan table the marks index (``text_runs`` needs it to read them)
 
 
+_UNDERLINES = {"double": "dbl", "dotted": "dotted", "dashed": "dash", "wavy": "wavy"}
+
+
+def _nearest(node: etree._Element, name: str) -> Optional[str]:
+    """The value of a private attribute on the element or the nearest inline ancestor inside the same text."""
+    for holder in (node, *node.iterancestors()):
+        if holder.get(name) is not None:
+            return holder.get(name)
+        if holder.tag == tag("text"):
+            break
+    return None
+
+
 def run_plan(slot: Slot) -> RunPlan:
-    """The properties of one stretch of characters that svg2ooxml does not write."""
-    own_text = slot.name == "text" and slot.holder is slot.styled
-    return RunPlan(spacing=spacing_ratio(slot.styled, own_text), baseline=_rise(slot.styled) if own_text else None,
-                   east_asian=east_asian_face(inherited(slot.styled, "font-family"), slot.characters))
+    """The properties of one stretch of characters that svg2ooxml does not write, or writes for the whole text only."""
+    styled = slot.styled
+    own_text = slot.name == "text" and slot.holder is styled
+    cap = _nearest(styled, CAPS)
+    painted = dict(item.split("=", 1) for item in (_nearest(styled, DECORATION) or "").split(";") if "=" in item)
+    declared = _nearest(styled, DECORATION) is not None
+    lines = painted.get("lines", "").split()
+    underline = (_UNDERLINES.get(painted.get("style", ""), "sng") if "underline" in lines else "none") if declared else None
+    fill = (inherited(styled, "fill") or "").strip().lower()
+    return RunPlan(spacing=spacing_ratio(styled, own_text), baseline=_rise(styled) if own_text else None,
+                   east_asian=east_asian_face(inherited(styled, "font-family"), slot.characters),
+                   no_fill=fill == "none", hidden=_nearest(styled, HIDDEN) == "1", cap=cap, underline=underline,
+                   strike=("line-through" in lines) if declared else None,
+                   underline_colour=painted.get("colour") if "underline" in lines else None)
 
 
 def _rise(node: etree._Element) -> Optional[int]:

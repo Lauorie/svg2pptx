@@ -22,6 +22,7 @@ from typing import Dict, List, Optional, Tuple
 import tinycss2
 from lxml import etree
 
+from .css_font import as_attributes
 from .geometry import tag
 
 PRESENTATION_ATTRIBUTES = frozenset("""
@@ -161,10 +162,16 @@ def inline_css(root: etree._Element) -> int:
         ordered.sort(key=lambda entry: (entry[1][2], entry[0]))
         resolved: Dict[str, str] = {}
         for _, (name, value, _important) in ordered:
-            resolved[name] = value
+            mapped = as_attributes(name, value)  # shorthands and CSS-only text properties, in cascade order
+            if mapped is None:
+                resolved[name] = value
+                continue
+            for key, longhand in mapped.items():
+                resolved.pop(key, None)
+                resolved[key] = longhand
         leftover = []
         for name, value in resolved.items():
-            if name in PRESENTATION_ATTRIBUTES:
+            if name in PRESENTATION_ATTRIBUTES or name.startswith("data-s2p-"):
                 node.set(name, value)  # CSS outranks a presentation attribute already on the element
             else:
                 leftover.append(f"{name}:{value}")

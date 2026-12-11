@@ -42,6 +42,11 @@ class RunPlan:
     east_asian: Optional[str] = None   # a:ea typeface
     no_fill: bool = False              # the glyphs are not filled (a:noFill)
     baseline: Optional[int] = None     # a:rPr baseline in thousandths of a percent of the font size
+    hidden: bool = False               # laid out but not painted: no fill and no outline
+    cap: Optional[str] = None          # a:rPr cap: "small" or "none"
+    underline: Optional[str] = None    # a:rPr u: sng, dbl, dotted, dash, wavy or none
+    strike: Optional[bool] = None      # a:rPr strike: sngStrike or noStrike
+    underline_colour: Optional[str] = None  # a:uFill colour (RRGGBB) when the line is not in the text's colour
 
 
 @dataclass(frozen=True)

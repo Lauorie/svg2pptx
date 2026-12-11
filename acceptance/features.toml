@@ -1208,9 +1208,16 @@ note = "The first family of the list becomes a:latin typeface (quotes stripped, 
 [[feature]]
 id = "text.font-size"
 group = "text"
-status = "pending"
-tests = []
-note = "px, pt, em, %, rem, mm, in and bare numbers become sz = px x 0.75 x 100 (12.5 px -> 938); inherited from a group, set by style or sheet; % of the parent for tspans (pins in tests/defects/test_text_pins.py). DEFECTS (tests/defects/test_text_pending.py): a text without font-size writes no sz, so PowerPoint uses 18 pt where SVG's default is 16 px = 12 pt (test_default_font_size_is_sixteen_pixels); keywords (large, x-small, ...) are ignored; em on a tspan resolves against 16 px instead of the parent's size."
+status = "supported"
+tests = [
+  "tests/features/test_text_style.py::test_font_size_as_chromium_computes_it",
+  "tests/features/test_text_style.py::test_relative_font_sizes_follow_the_parent",
+  "tests/features/test_text_style.py::test_tspan_font_sizes_are_relative_to_the_text",
+  "tests/features/test_text_style.py::test_a_text_of_size_zero_draws_nothing",
+  "tests/features/test_text_paint.py::test_font_size_units",
+  "tests/features/test_text_paint.py::test_font_size_inherited_from_a_group_set_by_style_and_by_a_style_sheet",
+]
+note = "font-size is written on every run as Chromium computes it, sz = px x 75: no font-size anywhere = 16 px (sz 1200; svg2ooxml wrote none and PowerPoint drew 18 pt); the keywords xx-small 9, x-small 10, small 13, medium 16, large 18, x-large 24, xx-large 32, xxx-large 48 px; larger / smaller = x 1.2 / / 1.2 of the parent's; em and % of the parent's size (a tspan's 2em in a 20 px text = 40 px); rem of 16 px; pt, pc, in, cm, mm, px, plain numbers; invalid and negative values inherit; by attribute, style, style sheet, from groups, on tspans and nested tspans. The frame follows (top = y - 0.8 em, height 1.5 em of the computed size). A size of 0 draws nothing: the text (or run) is left out. ex is taken as 0.5 em. All values: chromium_text_probes.STYLES."
 
 [[feature]]
 id = "text.font-weight"
@@ -1239,9 +1246,15 @@ note = "italic and oblique give i=\"1\", normal none, from attribute, style, cla
 [[feature]]
 id = "text.font-variant"
 group = "text"
-status = "pending"
-tests = []
-note = "font-variant: small-caps (attribute or style) gives cap=\"small\", normal gives none (pins in tests/defects/test_text_pins.py). DEFECT: the longhand font-variant-caps: small-caps is ignored; font-feature-settings and the other font-variant-* longhands are ignored: tests/defects/test_text_pending.py::test_font_variant_caps_longhand."
+status = "supported"
+tests = [
+  "tests/features/test_text_style.py::test_small_caps_however_declared",
+  "tests/features/test_text_style.py::test_small_caps_on_single_runs",
+  "tests/features/test_text_style.py::test_all_small_caps_shows_every_letter_as_a_small_capital",
+  "tests/features/test_text_style.py::test_no_small_caps",
+  "tests/features/test_text_paint.py::test_font_variant_shorthand_property",
+]
+note = "Small capitals are a:rPr cap=\"small\" on exactly the runs that have them: font-variant=\"small-caps\" (attribute, style, style sheet, group), the CSS longhand font-variant-caps (style and style sheet only; as an attribute Chromium ignores it), the font shorthand, petite-caps (drawn as small capitals, as a browser does without a petite-caps face); a tspan can switch them on or off. all-small-caps (and all-petite-caps) also draws capitals small, which DrawingML's small capitals do not: the characters are lower-cased and cap=\"small\" set, so the slide shows the same glyphs (the stored text is lower case). svg2ooxml applied font-variant only when set on the text, to all runs, and spaced the characters out."
 
 [[feature]]
 id = "text.font-stretch"
@@ -1267,17 +1280,40 @@ note = "DrawingML has no x-height adjustment: font-size-adjust other than none i
 [[feature]]
 id = "text.font-shorthand"
 group = "text"
-status = "pending"
-tests = []
-note = "DEFECT: the CSS font shorthand (attribute font=, style=font:, or a style-sheet rule) is ignored completely: no sz, b, i or latin (font=\"italic bold 24px Georgia, serif\" gives a plain default-size run): tests/defects/test_text_pending.py::test_font_shorthand, ::test_font_shorthand_from_a_style_sheet."
+status = "supported"
+tests = [
+  "tests/features/test_text_style.py::test_the_font_shorthand",
+  "tests/features/test_text_style.py::test_the_shorthand_on_a_tspan_resets_what_the_text_set",
+  "tests/features/test_text_style.py::test_a_font_attribute_or_an_invalid_shorthand_is_ignored_as_in_chromium",
+  "tests/features/test_text_style.py::test_small_caps_from_the_shorthand",
+]
+note = "The CSS font shorthand (style attribute or style sheet; on a text, a tspan or a group) is expanded at its place in the cascade into font-style, font-variant, font-weight, font-stretch, font-size and font-family: [style || small-caps || weight || stretch] size[/line-height] family; what it leaves out is reset to normal (font:20px Arial on a bold italic text is regular), a longhand declared after it wins, a line height is dropped (SVG text has none), an oblique angle is italic, size keywords and em work, a system-font keyword gives 16 px sans-serif. An invalid shorthand (no size or no family) is ignored, and so is font as an attribute: it is no presentation attribute and Chromium ignores it (probe 'the font attribute is no presentation attribute'). svg2ooxml ignored the shorthand altogether."
 
 [[feature]]
 id = "text.decoration"
 group = "text"
-status = "pending"
-tests = []
-note = "text-decoration underline, line-through and both (attribute or style, with extra colour/style words ignored), none, inherited by the text's own tspans: u=\"sng\" / strike=\"sngStrike\" (pins in tests/defects/test_text_pins.py). DEFECTS (tests/defects/test_text_pending.py): text-decoration-line longhand is ignored; a decoration set on a group is not applied to the texts inside; overline is dropped without any warning."
+status = "supported"
+tests = [
+  "tests/features/test_text_style.py::test_decoration_lines",
+  "tests/features/test_text_style.py::test_decoration_on_single_runs_and_inherited_by_runs",
+  "tests/features/test_text_style.py::test_the_colour_of_an_underline",
+  "tests/features/test_text_style.py::test_the_output_is_schema_valid",
+  "tests/features/test_text_paint.py::test_text_decoration_on_the_text",
+  "tests/features/test_text_paint.py::test_decoration_on_the_text_reaches_its_tspans",
+]
+note = "underline and line-through become a:rPr u and strike on every run they are painted on: text-decoration (attribute, style, style sheet), the CSS longhand text-decoration-line (style and style sheet; ignored as an attribute, as in Chromium), both lines together, on a tspan (only its runs), and from a group or an outer element: a decoration is painted on everything inside the element that declares it and text-decoration=none inside cannot undo it (CSS propagation). The line style of the shorthand or of text-decoration-style maps to u = dbl, dotted, dash, wavy; a decoration colour (shorthand or text-decoration-color) becomes a:uFill of the underline. blink and none write nothing. Not expressible: the colour or style of a strike-through (DrawingML strikes in the text colour) and overline (row text.decoration-overline)."
 
+
+[[feature]]
+id = "text.decoration-overline"
+group = "text"
+status = "unsupported"
+tests = [
+  "tests/features/test_text_unsupported.py::test_an_overline_is_reported",
+  "tests/features/test_text_unsupported.py::test_no_overline_is_not_reported",
+  "tests/features/test_text_unsupported.py::test_the_other_lines_of_an_overlined_text_are_kept",
+]
+note = "DrawingML runs have an underline and a strike-through but no line above the text: text-decoration overline (attribute, style, text-decoration-line, style sheet, on a tspan or on a group that holds text) is dropped; detector text.decoration-overline reports UNSUPPORTED_FEATURE. The text and its other decoration lines are converted unchanged."
 [[feature]]
 id = "text.letter-spacing"
 group = "text"
@@ -1446,16 +1482,39 @@ note = "SVG 2 inline-size is ignored by Chromium (the reference draws one unwrap
 [[feature]]
 id = "text.text-transform"
 group = "text"
-status = "pending"
-tests = []
-note = "DEFECT: text-transform uppercase / lowercase / capitalize is ignored: the characters keep their case and no cap=\"all\" is written (the browser shows 'ABC DEF' for 'Abc def'): tests/defects/test_text_pending.py::test_text_transform."
+status = "supported"
+tests = [
+  "tests/features/test_text_style.py::test_text_transform_rewrites_the_characters",
+  "tests/features/test_text_style.py::test_text_transform_on_runs_and_across_them",
+  "tests/features/test_text_style.py::test_text_transform_as_an_attribute_is_ignored_as_in_chromium",
+  "tests/features/test_text_style.py::test_a_transformed_centred_text_stays_centred",
+]
+note = "text-transform (CSS only: style or style sheet, on the text, a tspan or a group; ignored as an attribute, as in Chromium) rewrites the characters before conversion: uppercase and lowercase with full Unicode case mapping (straße -> STRASSE, the fi ligature -> FI), capitalize = the first letter of every word, a word being letters, digits, underscore and apostrophe (world-foo -> World-Foo, bar_baz -> Bar_baz, 3rd and o'neil -> 3rd, O'neil), continued across run boundaries. Chromium lays the transformed text out exactly like the rewritten characters (chromium_text_probes.TRANSFORMS, character ends within 0.05 px). The slide text is the transformed text (what is seen), no cap attribute; alignment is computed from it."
 
 [[feature]]
 id = "text.fill-and-stroke"
 group = "text"
-status = "pending"
-tests = []
-note = "Solid colours (#rgb, #rrggbb, names, rgb()), fill from style/sheet/group with tspan override, fill-opacity and opacity as alpha, a native a:gradFill on the run, stroke as a:ln inside a:rPr with width (px x 9525), colour and opacity, stroke=none on a tspan (pins in tests/defects/test_text_pins.py). DEFECTS (tests/defects/test_text_pending.py): fill=none with a stroke leaves the fill at default black instead of a:noFill (outlined text is filled), fill=none / transparent alone draws black text instead of nothing, fill=currentColor ignores color, an rgba() alpha is lost."
+status = "supported"
+tests = [
+  "tests/features/test_text_style.py::test_outlined_text_has_no_fill",
+  "tests/features/test_text_style.py::test_a_filled_run_inside_an_outlined_text_and_the_reverse",
+  "tests/features/test_text_style.py::test_a_text_without_fill_and_stroke_is_not_drawn_black",
+  "tests/features/test_text_style.py::test_fill_current_color",
+  "tests/features/test_text_style.py::test_current_color_on_a_run_and_as_a_stroke",
+  "tests/features/test_text_style.py::test_a_fill_with_an_alpha_channel",
+  "tests/features/test_text_style.py::test_a_hidden_text_is_not_drawn",
+  "tests/features/test_text_style.py::test_visible_inside_hidden_is_drawn",
+  "tests/features/test_text_style.py::test_a_hidden_run_keeps_its_room_and_a_run_that_is_not_displayed_takes_none",
+  "tests/features/test_text_style.py::test_the_anchor_that_applies_to_the_first_character",
+  "tests/features/test_text_style.py::test_oblique_is_italic",
+  "tests/features/test_text_paint.py::test_solid_fill_colours",
+  "tests/features/test_text_paint.py::test_fill_from_style_style_sheet_group_and_tspan_override",
+  "tests/features/test_text_paint.py::test_fill_opacity_and_opacity_become_alpha",
+  "tests/features/test_text_paint.py::test_gradient_fill_is_a_native_text_gradient",
+  "tests/features/test_text_paint.py::test_stroke_becomes_a_run_outline_with_width_colour_and_opacity",
+  "tests/features/test_text_paint.py::test_stroke_none_on_a_tspan_removes_the_outline_of_that_run",
+]
+note = "The fill of a text is the a:solidFill of its runs (named, hex, rgb(), hsl() colours; from style, style sheet, group; a tspan overrides), fill-opacity and opacity are its alpha, a gradient is a native text gradient, a stroke is the run outline a:ln (width, colour, opacity; stroke=none on a tspan removes it). fill=none (also transparent, also inherited or on one tspan) is a:noFill: an outlined text shows only its outline, a text with neither fill nor stroke stays as invisible editable text instead of turning black. currentColor (fill or stroke) is the computed color of the element itself, inherited as the keyword (a text with its own color inside a currentColor group uses its own). A colour with an alpha channel (rgba(), hsla(), #rrggbbaa, rgb(r g b / a)) becomes the opaque colour and an alpha, multiplied with fill-opacity. Hidden text: visibility=hidden / collapse or display=none (attribute, style, style sheet, on a group) draws no frame; a hidden tspan inside a visible text keeps its room as an unfilled, unoutlined run, a tspan with display=none takes none; visible inside a hidden group is drawn. Not handled here: opacity set on a single tspan (the text's opacity applies to all runs)."
 
 [[feature]]
 id = "text.characters-alphabetic"

@@ -447,6 +447,7 @@ still exercise it). Counts are occurrences in the whole corpus.
 | `text.font-size-adjust` | none | — | — |
 | `text.font-shorthand` | none | — | — |
 | `text.decoration` | none | — | — |
+| `text.decoration-overline` | none | — | — |
 | `text.letter-spacing` | yes | attr `letter-spacing` ×16 | — |
 | `text.word-spacing` | none | — | — |
 | `text.kerning` | none | — | — |

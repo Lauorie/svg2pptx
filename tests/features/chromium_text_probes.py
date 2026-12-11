@@ -226,9 +226,77 @@ TEXT_PROBES += [(f"position #{index}", body, {"x0": float(x), "y0": float(y)}) f
 USED = '<defs><text id="tt" x="10" y="50" font-size="20">Used</text><g id="gg"><text x="10" y="50" font-size="20">Used</text></g></defs>'
 
 
+# --- computed styling: (name, markup, what getComputedStyle reports for the text) -----------------------
+G20 = '<g font-size="20">@@</g>'
+STYLES: List[TextProbe] = [
+    ("no font-size is 16 px", '<text x="10" y="50">Abc</text>', {"size": 16}),
+    *[(f"font-size {keyword}", f'<text x="10" y="50" font-size="{keyword}">Abc</text>', {"size": pixels}) for keyword, pixels in
+      [("xx-small", 9), ("x-small", 10), ("small", 13), ("medium", 16), ("large", 18), ("x-large", 24), ("xx-large", 32), ("xxx-large", 48),
+       ("12pt", 16), ("0.25in", 24)]],
+    *[(f"font-size {value} in a 20 px group", G20.replace("@@", f'<text x="10" y="50" font-size="{value}">Abc</text>'), {"size": pixels})
+      for value, pixels in [("larger", 24.0), ("smaller", 16.6667), ("150%", 30), ("2em", 40), ("2rem", 32), ("bogus", 20), ("-5", 20)]],
+    ("the font attribute is no presentation attribute", '<text x="10" y="50" font="italic bold 24px Georgia, serif">Abc</text>',
+     {"size": 16, "weight": "400", "style": "normal"}),
+    ("font shorthand in style", '<text x="10" y="50" style="font:italic bold 24px Georgia, serif">Abc</text>',
+     {"size": 24, "weight": "700", "style": "italic", "family": "Georgia, serif"}),
+    ("font shorthand with a line height", '<text x="10" y="50" style="font:italic 700 24px/30px Georgia, serif">Abc</text>',
+     {"size": 24, "weight": "700", "style": "italic", "family": "Georgia, serif"}),
+    ("font shorthand from a style sheet", '<style>.f{font:italic small-caps bold 18px Courier}</style><text class="f" x="10" y="50">Abc</text>',
+     {"size": 18, "weight": "700", "style": "italic", "caps": "small-caps", "family": "Courier"}),
+    ("font shorthand resets what it leaves out", '<text x="10" y="50" font-weight="bold" font-style="italic" style="font:20px Arial">Abc</text>',
+     {"size": 20, "weight": "400", "style": "normal"}),
+    ("a longhand after the shorthand wins", '<text x="10" y="50" style="font:20px Arial; font-weight:bold">Abc</text>', {"size": 20, "weight": "700"}),
+    ("an invalid shorthand is ignored", '<text x="10" y="50" font-size="30" style="font:bold Arial">Abc</text>', {"size": 30, "weight": "400"}),
+    ("font shorthand with a keyword size", '<text x="10" y="50" style="font:oblique 300 large fantasy">Abc</text>', {"size": 18, "weight": "300"}),
+    ("font shorthand in em", G20.replace("@@", '<text x="10" y="50" style="font:1.5em Arial">Abc</text>'), {"size": 30}),
+    ("font shorthand on a group", '<g style="font:bold 30px Arial"><text x="10" y="50">Abc</text></g>', {"size": 30, "weight": "700"}),
+    ("font-variant-caps is no presentation attribute", text('font-variant-caps="small-caps"'), {"caps": "normal"}),
+    ("font-variant-caps in style", text('style="font-variant-caps:small-caps"'), {"caps": "small-caps"}),
+    ("font-variant attribute", text('font-variant="small-caps"'), {"caps": "small-caps"}),
+    ("font-variant all-small-caps", text('font-variant="all-small-caps"'), {"caps": "all-small-caps"}),
+    ("font-variant from a group", '<g font-variant="small-caps">' + text() + "</g>", {"caps": "small-caps"}),
+    ("text-decoration-line is no presentation attribute", text('text-decoration-line="underline"'), {"decoration": "none"}),
+    ("text-decoration-line in style", text('style="text-decoration-line:line-through"'), {"decoration": "line-through"}),
+    ("text-decoration with style and colour", text('style="text-decoration:underline red wavy"'), {"decoration": "underline"}),
+    ("two decoration lines", text('text-decoration="underline line-through"'), {"decoration": "underline line-through"}),
+    ("text-transform is no presentation attribute", text('text-transform="uppercase"', "Abc def"), {"length": 63.86}),   # the untransformed width
+    ("fill none", text('fill="none"'), {"fill": "none"}),
+    ("currentColor from a group", '<g color="blue">' + text('fill="currentColor"') + "</g>", {"fill": "rgb(0, 0, 255)"}),
+    ("currentColor from the text", text('fill="currentColor" color="#ff0000"'), {"fill": "rgb(255, 0, 0)"}),
+    ("currentColor is inherited as the keyword", '<g color="green" fill="currentColor">' + text('color="red"') + "</g>", {"fill": "rgb(255, 0, 0)"}),
+    ("rgba fill", text('fill="rgba(255,0,0,0.5)"'), {"fill": "rgba(255, 0, 0, 0.5)"}),
+    ("visibility hidden keeps the layout", text('visibility="hidden"'), {"visibility": "hidden", "chars": 3}),
+    ("display none has no layout", text('display="none"'), {"chars": 0}),
+    ("a hidden tspan keeps its room", text(ARIAL, 'A<tspan visibility="hidden">B</tspan>C'), {"x": [10, 23.34, 36.68]}),
+    ("a tspan that is not displayed takes none", text(ARIAL, 'A<tspan display="none">B</tspan>C'), {"x": [10, 23.34]}),
+    ("visible inside a hidden group", '<g visibility="hidden">' + text('visibility="visible"') + "</g>", {"visibility": "visible"}),
+    ("text-anchor inherit", '<g text-anchor="end"><text x="100" y="50" font-size="20" text-anchor="inherit">Hello</text></g>', {"x0": 55.56}),
+    ("text-anchor of the tspan that starts the text", '<text x="100" y="50" font-size="20"><tspan text-anchor="middle">Hello</tspan></text>', {"x0": 77.78}),
+    ("oblique with an angle", text('font-style="oblique 10deg"'), {"style": "oblique 10deg"}),
+    ("oblique 0deg is upright", text('font-style="oblique 0deg"'), {"style": "normal"}),
+]
+TEXT_PROBES += STYLES
+# text-transform: (value, source, the characters Chromium lays out). Each pair is laid out twice, transformed and
+# written out, and must give the same character positions (``transform_differences``).
+TRANSFORMS: List[Tuple[str, str, str]] = [
+    ("uppercase", "Abc def", "ABC DEF"), ("lowercase", "ABC DEF", "abc def"), ("capitalize", "abc def", "Abc Def"),
+    ("uppercase", "straße ﬁ i", "STRASSE FI I"), ("lowercase", "HeLLo Ünïcode", "hello ünïcode"),
+    ("capitalize", "hello wORLD-foo bar_baz 3rd o'neil ünder (paren) a.b", "Hello WORLD-Foo Bar_baz 3rd O'neil Ünder (Paren) A.B"),
+    ("none", "Abc def", "Abc def"),
+]
+
+
+def transform_differences() -> List[str]:
+    """The text-transform pairs whose transformed layout differs from the layout of the recorded characters."""
+    styled = measure([text(f'{ARIAL} style="text-transform:{value}"', source) for value, source, _ in TRANSFORMS])
+    written = measure([text(ARIAL, shown) for _, _, shown in TRANSFORMS])
+    return [f"{value} {source!r}" for (value, source, _), one, other in zip(TRANSFORMS, styled, written)
+            if not _close(one["end"], [float(x) for x in other["end"]], 0.05)]
+
+
 def main() -> int:
     """Print every recorded value Chromium does not reproduce; exit 1 when there is any."""
-    wrong = differences(TEXT_PROBES)
+    wrong = differences(TEXT_PROBES) + transform_differences()
     for line in wrong:
         print(f"DIFFERS {line}")  # noqa: T201 - a command-line report
     print(f"{len(TEXT_PROBES)} probes, {len(wrong)} values differ")  # noqa: T201

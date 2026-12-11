@@ -30,7 +30,7 @@ def assert_reported(converter: Converter, tmp_path: Path, row: str, body: str, d
     warned, ids, found = report(converter, tmp_path, body, defs)
     assert warned and ids == [row]
     if row != "text.rotate-attribute":  # a rotate list turns the text into a picture, see below
-        assert any(box.text == "Abc" for box in found)  # the text itself still reaches the slide
+        assert any(box.text.startswith("Abc") for box in found)  # the text itself still reaches the slide
 
 
 def assert_silent(converter: Converter, tmp_path: Path, body: str, defs: str = "") -> None:
@@ -162,3 +162,25 @@ def test_the_unsupported_text_features_are_listed_together(converter: Converter,
     _, ids, _ = report(converter, tmp_path, body)
     expected: List[str] = ["text.font-stretch", "text.kerning", "text.rotate-attribute", "text.word-spacing"]
     assert ids == expected
+
+
+@pytest.mark.parametrize("body,defs", [
+    (text('text-decoration="overline"'), ""), (text('text-decoration="underline overline"'), ""), (text('style="text-decoration-line:overline"'), ""),
+    (text('class="o"'), "<style>.o{text-decoration:overline dotted red}</style>"), ('<g text-decoration="overline">' + text('') + "</g>", ""),
+    (text("", 'Abc<tspan text-decoration="overline">d</tspan>').replace("Abc<", "<tspan>Abc</tspan><"), ""),
+])
+def test_an_overline_is_reported(converter: Converter, tmp_path: Path, body: str, defs: str) -> None:
+    assert_reported(converter, tmp_path, "text.decoration-overline", body, defs)
+
+
+@pytest.mark.parametrize("body", [text('text-decoration="underline"'), text('text-decoration="none"'), '<g text-decoration="overline"><rect width="9" height="9"/></g>' + text(''),
+                                  text('text-decoration-line="overline"')])
+def test_no_overline_is_not_reported(converter: Converter, tmp_path: Path, body: str) -> None:
+    assert_silent(converter, tmp_path, body)
+
+
+def test_the_other_lines_of_an_overlined_text_are_kept(converter: Converter, tmp_path: Path) -> None:
+    target = tmp_path / "o.pptx"
+    converter.convert_text(svg_document(text('text-decoration="underline overline line-through"')), target)
+    run = boxes(slide_root(target))[0].runs[0]
+    assert (run.text, run.underline, run.strike) == ("Abc", "sng", "sngStrike")

@@ -99,7 +99,18 @@ def _svg_fonts(root: etree._Element) -> bool:
     return any(_named(node, *_SVG_FONT_ELEMENTS) for node in root.iter())
 
 
+def _overline(root: etree._Element) -> bool:
+    """A text painted with an overline: DrawingML runs have underline and strike-through only."""
+    for node in root.iter():
+        if not isinstance(node.tag, str) or "overline" not in (node.get("text-decoration") or "").lower().split():
+            continue
+        if _named(node, "text", "tspan", "textPath") or any(_named(inner, "text") for inner in node.iter()):
+            return True
+    return False
+
+
 TEXT_DETECTORS: Mapping[str, Detector] = MappingProxyType({
+    "text.decoration-overline": _overline,
     "text.rotate-attribute": _rotates_glyphs,
     "text.word-spacing": _word_spacing,
     "text.font-stretch": _property_other_than("font-stretch", "100%"),

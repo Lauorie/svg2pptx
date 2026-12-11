@@ -30,6 +30,7 @@ from .text_marks import Plan
 from .text import split_stacked_texts, tag_rotated_texts
 from .text_baseline import resolve_baselines
 from .text_position import resolve_text_positions
+from .text_style import normalise_text_styles
 from .text_uses import inline_text_uses
 from .text_space import drop_undrawn_children, normalise_whitespace
 from .transforms import normalise_transforms
@@ -103,6 +104,8 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
         logger.warning("unsupported SVG features: %s", ", ".join(unsupported))
     sanitised = sanitise_numbers(root)  # after the CSS: style declarations are attributes now; before everything that reads numbers
     uses = inline_text_uses(root)  # before anything reads a text: a text drawn through <use> is an ordinary text from here on
+    styles = normalise_text_styles(root)  # font sizes in px first: an em position needs them
+    uses += styles.removed + styles.rewritten + styles.transformed
     uses += resolve_text_positions(root)  # and its position is in plain user units
     canvas = normalise_canvas(root)
     geometry = apply_css_geometry(root)  # CSS geometry properties become attributes, before the shape rules read them

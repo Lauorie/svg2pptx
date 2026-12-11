@@ -58,6 +58,14 @@ def _put(properties: etree._Element, name: str) -> etree._Element:
     return created
 
 
+def _flag(properties: etree._Element, name: str, value: str, default: str) -> None:
+    """Set an attribute of ``a:rPr``, or remove it when the value is the schema's default."""
+    if value == default:
+        properties.attrib.pop(name, None)
+    else:
+        properties.set(name, value)
+
+
 def _apply_run(properties: etree._Element, plan: RunPlan) -> None:
     """Write one run's plan on its ``a:rPr``."""
     if plan.spacing is not None:
@@ -72,7 +80,21 @@ def _apply_run(properties: etree._Element, plan: RunPlan) -> None:
         if properties.get("sz"):
             # A renderer draws a shifted run smaller; the run carries its real size, so it is written larger by the same share.
             properties.set("sz", str(min(MAX_SIZE, round(int(properties.get("sz")) / SCRIPT_AUTO_SHRINK))))
-    if plan.no_fill:
+    if plan.cap is not None:
+        _flag(properties, "cap", plan.cap, "none")
+    if plan.underline is not None:
+        _flag(properties, "u", plan.underline, "none")
+    if plan.strike is not None:
+        _flag(properties, "strike", "sngStrike" if plan.strike else "noStrike", "noStrike")
+    if plan.underline_colour and plan.underline not in (None, "none"):
+        holder = _put(properties, "uFill")
+        for old in list(holder):
+            holder.remove(old)
+        etree.SubElement(etree.SubElement(holder, f"{A}solidFill"), f"{A}srgbClr").set("val", plan.underline_colour)
+    if plan.hidden:
+        for old in properties.findall(f"{A}ln"):
+            properties.remove(old)
+    if plan.no_fill or plan.hidden:
         for name in _FILLS:
             for old in properties.findall(f"{A}{name}"):
                 properties.remove(old)

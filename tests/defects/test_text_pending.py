@@ -59,68 +59,19 @@ def test_x_list_with_middle_anchor_centres_each_glyph(convert: Convert) -> None:
 
 # --- text.font-size ---------------------------------------------------------------------------------
 
-@d("a text without font-size writes no sz: PowerPoint draws 18 pt (24 px) where SVG's default is 16 px = 12 pt")
-def test_default_font_size_is_sixteen_pixels(convert: Convert) -> None:
-    assert only_box(convert('<text x="10" y="50">Abc</text>')[1]).runs[0].size_pt == 12.0
 
-
-@d("font-size keywords (large, x-small, ...) are ignored: no sz at all (Chromium: large = 18 px, x-small = 10 px)")
-@pytest.mark.parametrize("keyword,pixels", [("large", 18), ("x-small", 10), ("xx-large", 32), ("small", 13)])
-def test_font_size_keywords(convert: Convert, keyword: str, pixels: int) -> None:
-    run = only_box(convert(f'<text x="10" y="50" font-size="{keyword}">Abc</text>')[1]).runs[0]
-    assert run.size_pt == pytest.approx(pixels * 0.75, abs=0.01)
-
-
-@d("a tspan font-size in em is resolved against the default 16 px, not the text's 20 px (2em gives 24 pt instead of 30 pt)")
-def test_tspan_font_size_in_em_follows_the_parent(convert: Convert) -> None:
-    box = only_box(convert(text("", 'A<tspan font-size="2em">B</tspan>'))[1])
-    assert box.runs[1].size_pt == 30.0
 
 
 # --- text.font-variant ------------------------------------------------------------------------------
 
-@d("font-variant-caps:small-caps is ignored (font-variant:small-caps gives cap=\"small\")")
-@pytest.mark.parametrize("attributes", ['font-variant-caps="small-caps"', 'style="font-variant-caps:small-caps"'])
-def test_font_variant_caps_longhand(convert: Convert, attributes: str) -> None:
-    assert only_box(convert(text(attributes))[1]).runs[0].cap == "small"
-
 
 # --- text.font-shorthand ----------------------------------------------------------------------------
 
-@d("the font shorthand is ignored completely: no size, weight, style or family")
-@pytest.mark.parametrize("attributes", ['font="italic bold 24px Georgia, serif"', 'style="font:italic bold 24px Georgia, serif"',
-                                        'style="font:italic 700 24px/30px Georgia, serif"'])
-def test_font_shorthand(convert: Convert, attributes: str) -> None:
-    run = only_box(convert(f'<text x="10" y="50" {attributes}>Abc</text>')[1]).runs[0]
-    assert (run.size_pt, run.bold, run.italic, run.latin) == (18.0, True, True, "Georgia")
-
-
-@d("font shorthand set by a style sheet is ignored")
-def test_font_shorthand_from_a_style_sheet(convert: Convert) -> None:
-    body = '<style>.f{font:italic small-caps bold 18px Courier}</style><text class="f" x="10" y="50">Abc</text>'
-    run = only_box(convert(body)[1]).runs[0]
-    assert (run.size_pt, run.bold, run.italic) == (13.5, True, True)
 
 
 # --- text.decoration --------------------------------------------------------------------------------
 
-@d("text-decoration-line is ignored (text-decoration:underline gives u=sng)")
-@pytest.mark.parametrize("attributes", ['style="text-decoration-line:underline"', 'style="text-decoration-line:line-through"'])
-def test_text_decoration_line_longhand(convert: Convert, attributes: str) -> None:
-    run = only_box(convert(text(attributes))[1]).runs[0]
-    assert run.underline == "sng" or run.strike == "sngStrike"
 
-
-@d("a decoration on a group is not applied to the texts inside it (the browser underlines them)")
-@pytest.mark.parametrize("wrapper", ['<g text-decoration="underline">@@</g>', '<g style="text-decoration:underline">@@</g>'])
-def test_text_decoration_set_on_a_group(convert: Convert, wrapper: str) -> None:
-    assert only_box(convert(wrapper.replace("@@", text("")))[1]).runs[0].underline == "sng"
-
-
-@d("text-decoration=overline is dropped without any warning (DrawingML has no overline)")
-def test_overline_is_drawn_or_reported(converter: Converter, tmp_path: Path) -> None:
-    result = converter.convert_text(svg_document('<rect width="5" height="5"/>' + text('text-decoration="overline"')), tmp_path / "o.pptx")
-    assert ConversionWarning.UNSUPPORTED_FEATURE in result.warnings
 
 
 # --- text.letter-spacing ----------------------------------------------------------------------------
@@ -196,37 +147,11 @@ def test_text_on_a_path_is_placed_on_the_path(convert: Convert) -> None:
 
 # --- text.text-transform ----------------------------------------------------------------------------
 
-@d("text-transform is ignored: the characters keep their case and no cap attribute is written")
-@pytest.mark.parametrize("value,source,shown", [("uppercase", "Abc def", "ABC DEF"), ("lowercase", "ABC DEF", "abc def"),
-                                                ("capitalize", "abc def", "Abc Def")])
-def test_text_transform(convert: Convert, value: str, source: str, shown: str) -> None:
-    assert displayed(only_box(convert(text(f'style="text-transform:{value}"', source))[1])) == shown
-
 
 # --- text.fill-and-stroke ---------------------------------------------------------------------------
 
-@d("fill=none with a stroke (outlined text) leaves the glyph fill at the default black instead of a:noFill")
-def test_outlined_text_has_no_fill(convert: Convert) -> None:
-    run = only_box(convert(text('fill="none" stroke="#0000ff" stroke-width="1"'))[1]).runs[0]
-    assert run.no_fill and run.outline_colour == "0000FF"
 
 
-@d("fill=none without a stroke is an invisible text, drawn black")
-@pytest.mark.parametrize("fill", ["none", "transparent"])
-def test_invisible_text_is_not_drawn_black(convert: Convert, fill: str) -> None:
-    found = boxes(convert('<rect width="5" height="5"/>' + text(f'fill="{fill}"'))[1])
-    assert found == [] or found[0].runs[0].no_fill
-
-
-@d("fill=currentColor takes the color property of the text: drawn black instead of blue")
-def test_fill_current_color_on_text(convert: Convert) -> None:
-    assert only_box(convert(text('fill="currentColor" color="#0000ff"'))[1]).runs[0].colour == "0000FF"
-
-
-@d("fill with an alpha channel (rgba) loses the alpha: the text is drawn opaque")
-def test_fill_rgba_alpha_on_text(convert: Convert) -> None:
-    run = only_box(convert(text('fill="rgba(255,0,0,0.5)"'))[1]).runs[0]
-    assert (run.colour, run.alpha) == ("FF0000", 50000)
 
 
 # --- text.characters-alphabetic ---------------------------------------------------------------------
@@ -242,18 +167,4 @@ def test_fill_rgba_alpha_on_text(convert: Convert) -> None:
 
 
 
-@d("visibility=hidden / display=none on a text still draws it")
-@pytest.mark.parametrize("attributes", ['visibility="hidden"', 'display="none"', 'style="display:none"'])
-def test_hidden_text_is_not_drawn(convert: Convert, attributes: str) -> None:
-    assert boxes(convert('<rect width="5" height="5"/>' + text(attributes))[1]) == []
 
-
-@d("text-anchor=inherit is read as start instead of the parent's value")
-def test_text_anchor_inherit_keyword(convert: Convert) -> None:
-    box = only_box(convert('<g text-anchor="end"><text x="100" y="50" font-size="20" text-anchor="inherit">Hello</text></g>')[1])
-    assert box.algn == "r"
-
-
-@d("font-style: oblique <angle> loses the slant (plain 'oblique' gives i=1)")
-def test_oblique_with_an_angle(convert: Convert) -> None:
-    assert only_box(convert(text('font-style="oblique 10deg"'))[1]).runs[0].italic
