@@ -89,3 +89,14 @@ PAINTED_PROBES = [(f"symbol: {name}", symbol_body(attributes, at, use), VIEW, 40
 PAINTED_PROBES += [(f"group: {name}", group_body(at, matrix), VIEW, 400, painted) for name, _, at, _, matrix, painted in SYMBOLS]
 PAINTED_PROBES += [("nested symbols", NESTED_SYMBOLS, VIEW, 400, NESTED_PAINTED), ("symbol clips", CLIPPED_SYMBOL, VIEW, 400, None),
                    ("symbol overflow visible", OVERFLOWING_SYMBOL, VIEW, 400, OVERFLOW_PAINTED)]
+
+# --- T3: a baseline-shift inside a shifted tspan adds to it ---------------------------------------------------------
+NESTED_SHIFTS = [   # (inner markup after "A", y of A B C D in Chromium at y = 50, 20 px Arial)
+    ('<tspan baseline-shift="5">B<tspan baseline-shift="5">C</tspan></tspan>D', [50.0, 45.0, 40.0, 50.0]),
+    ('<tspan baseline-shift="super">B<tspan baseline-shift="super">C</tspan></tspan>D', [50.0, 39.0, 28.0, 50.0]),
+    ('<tspan baseline-shift="50%" font-size="10">B<tspan baseline-shift="sub">C</tspan></tspan>D', [50.0, 45.0, 50.5, 50.0]),
+    ('<tspan baseline-shift="5">B<tspan>C</tspan></tspan>D', [50.0, 45.0, 45.0, 50.0]),
+    ('<tspan baseline-shift="5">B<tspan baseline-shift="-2">C<tspan baseline-shift="1">D</tspan></tspan></tspan>', [50.0, 45.0, 47.0, 46.0]),
+]
+FIX1_PROBES += [(f"nested baseline-shift #{index}", f'<text x="10" {T}>A{inner}</text>', {"y": ys}) for index, (inner, ys) in enumerate(NESTED_SHIFTS)]
+FIX1_PROBES += [("baseline-shift on the text and on a tspan", f'<text x="10" {T} baseline-shift="5">A<tspan baseline-shift="5">B</tspan></text>', {"y": [45.0, 40.0]})]

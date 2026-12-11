@@ -32,7 +32,7 @@ from .shape_rules import apply_shape_rules
 from .text_encode import encode_texts
 from .text_marks import Plan
 from .text import split_stacked_texts, tag_rotated_texts
-from .text_baseline import resolve_baselines
+from .text_baseline import accumulate_baseline_shifts, resolve_baselines
 from .text_chunks import split_positioned_texts
 from .text_length import apply_text_lengths
 from .text_path import straighten_text_paths
@@ -117,6 +117,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     viewports = disable_empty_viewports(root)  # before anything divides by a viewBox
     check_references(root, limits)  # after the CSS (a clip-path may come from a style sheet) and the caps on filter numbers
     uses = inline_text_uses(root, limits)  # before anything reads a text: a text drawn through <use> is an ordinary text from here on
+    uses += accumulate_baseline_shifts(root)  # before any step flattens nested tspans
     uses += bend_text_paths(root) + straighten_text_paths(root)  # a text on a path is a rotated text from here on
     styles = normalise_text_styles(root)  # font sizes in px first: an em position needs them
     uses += styles.removed + styles.rewritten + styles.transformed

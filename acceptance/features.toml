@@ -1091,8 +1091,11 @@ tests = [
   "tests/features/test_text_baseline.py::test_baseline_shift_on_the_text_moves_the_line",
   "tests/features/test_text_baseline.py::test_runs_keep_anchor_rotation_and_scale",
   "tests/test_text.py::test_baseline_shift_super_becomes_a_native_superscript",
+  "tests/features/test_text_run_fixes.py::test_a_shift_inside_a_shifted_tspan_adds_up",
+  "tests/features/test_text_run_fixes.py::test_nested_shifts_however_declared_and_anchored",
+  "tests/features/test_text_run_fixes.py::test_a_shift_on_the_text_moves_the_line_and_a_tspan_adds_to_it",
 ]
-note = "baseline-shift on a tspan raises the run by the value Chromium uses: sub / super = -/+ half the font's height (0.55 em: 11 px at 20 px, 5.5 px for a 10 px run), a length (5, -5, 3pt), em and % of the run's font size (0.5em and 50% of 20 px = 10 px), by attribute, style or style sheet; 0, baseline and invalid values leave the run plain; not inherited from a group; on the text element it moves the frame. The run stays in the one frame with a:rPr baseline = rise / font size x 0.62 and sz = size / 0.62, so baseline x sz is the rise itself (asserted for all 24 forms in chromium_text_probes.INLINE_RISES, which Chromium reproduces). Before, sub / super and every length collapsed to -25 % / +30 % and em was dropped."
+note = "baseline-shift on a tspan raises the run by the value Chromium uses: sub / super = -/+ half the font's height (0.55 em: 11 px at 20 px, 5.5 px for a 10 px run), a length (5, -5, 3pt), em and % of the run's font size (0.5em and 50% of 20 px = 10 px), by attribute, style or style sheet; 0, baseline and invalid values leave the run plain; not inherited from a group; on the text element it moves the frame. The run stays in the one frame with a:rPr baseline = rise / font size x 0.62 and sz = size / 0.62, so baseline x sz is the rise itself (asserted for all 24 forms in chromium_text_probes.INLINE_RISES, which Chromium reproduces). Before, sub / super and every length collapsed to -25 % / +30 % and em was dropped. Nested shifts add up as in Chromium (review T3): a baseline-shift inside a shifted tspan is measured from the shifted baseline (5 inside 5 raises by 10; super inside super by 2 x 0.55 em; a tspan without its own shift stays on its parent's), from attribute, style or class, on any nesting depth, with the text's own shift on top."
 
 [[feature]]
 id = "text.sub-superscript-dy"

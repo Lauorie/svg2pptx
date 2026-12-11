@@ -31,6 +31,7 @@ from .geometry import (
     tag,
     view_box,
 )
+from .text_baseline import rebase_shifts
 from .text_space import COLLAPSIBLE
 
 EM_LENGTH = re.compile(r"^\s*(-?[0-9]*\.?[0-9]+)\s*em\s*$")
@@ -107,6 +108,8 @@ def split_stacked_texts(root: etree._Element) -> int:
             line.set("y", f"{y:g}")
             line.text = characters
             line.extend(deepcopy(inner) for inner in inline)
+            if "baseline-shift" in styling:
+                rebase_shifts(line)
             line.tail = text.tail if offset == len(lines) - 1 else None
             parent.insert(position + 1 + offset, line)
         parent.remove(text)

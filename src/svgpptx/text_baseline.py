@@ -84,6 +84,37 @@ def _raised(node: etree._Element) -> float:
     return number * relative if relative is not None else 0.0
 
 
+def accumulate_baseline_shifts(root: etree._Element) -> int:
+    """Write on every tspan nested in shifted tspans the sum of the shifts, in user units. Returns tspans rewritten.
+
+    A ``baseline-shift`` moves the baseline its children sit on, so a shift inside a shifted tspan adds to it
+    (Chromium: 5 inside 5 is 10). The later steps flatten nested tspans, where the inner value would replace the outer.
+    """
+    changed = 0
+    for text in texts(root):
+        own = {node: _raised(node) for node in text.iterdescendants() if isinstance(node.tag, str) and node.get("baseline-shift")}
+        for node, shift in own.items():
+            outer = 0.0
+            for ancestor in node.iterancestors():
+                if ancestor is text:
+                    break
+                outer += own.get(ancestor, 0.0)
+            if abs(outer) > EPSILON:
+                node.set("baseline-shift", fmt_number(shift + outer))
+                changed += 1
+    return changed
+
+
+def rebase_shifts(line: etree._Element) -> None:
+    """After a shifted tspan has become a text of its own: take its shift out of the sums its inner tspans carry."""
+    outer = _raised(line)
+    if abs(outer) <= EPSILON:
+        return
+    for node in line.iterdescendants():
+        if isinstance(node.tag, str) and node.get("baseline-shift"):
+            node.set("baseline-shift", fmt_number(_raised(node) - outer))
+
+
 def _flat(text: etree._Element) -> bool:
     """True when the children of a text are plain inline tspans (what ``text_flow`` leaves of an inline text)."""
     children = [child for child in text if isinstance(child.tag, str)]
