@@ -13,37 +13,40 @@ from typing import Tuple
 
 from lxml import etree
 
+from .bitmap_budget import check_pixels
+from .bitmap_filters import drop_bitmap_filters
+from .bitmap_swap import Swaps, count_certain, substitute
 from .bitmaps import BitmapConfig, BitmapStats, rewrite_bitmaps
-from .css import inline_css, normalise_font_weights
-from .clip_shapes import polys_in_clips_to_paths
 from .canvas import disable_empty_viewports, normalise_canvas
+from .clip_shapes import polys_in_clips_to_paths
 from .complexity import check_drawn, check_references
 from .complexity import check_structure as check_complexity
+from .css import inline_css, normalise_font_weights
 from .css_geometry import apply_css_geometry
 from .dashes import limit_dashes
 from .external_resources import drop_external_resources
 from .lenient import parse_svg
 from .limits import DEFAULT_LIMITS, Limits
-from .numbers import sanitise_numbers
-from .nesting import NestingTooDeepError, check_limits, check_text_depth, collapse_wrappers, depth_of, split_wide_groups
 from .markers import inherit_markers, tag_marked_lines
+from .nesting import NestingTooDeepError, check_limits, check_text_depth, collapse_wrappers, depth_of, split_wide_groups
+from .numbers import sanitise_numbers
 from .rounded_rects import rounded_rects_to_paths
 from .shape_rules import apply_shape_rules
-from .text_encode import encode_texts
-from .text_marks import Plan
 from .text import split_stacked_texts, tag_rotated_texts
 from .text_baseline import accumulate_baseline_shifts, resolve_baselines
 from .text_bidi import write_bidi_controls
 from .text_calc import resolve_font_size_expressions
 from .text_chunks import split_positioned_texts
+from .text_encode import encode_texts
+from .text_flow import flatten_tspans
 from .text_length import apply_text_lengths
+from .text_marks import Plan
 from .text_path_pieces import rewrite_text_paths
 from .text_position import resolve_text_positions
+from .text_space import drop_undrawn_children, normalise_whitespace
 from .text_style import normalise_text_styles
 from .text_uses import inline_text_uses
-from .text_space import drop_undrawn_children, normalise_whitespace
 from .transforms import normalise_transforms
-from .text_flow import flatten_tspans
 from .tspans import inherit_text_anchor
 from .unsupported import merge, run_detectors
 from .use_cycles import drop_circular_uses
@@ -81,6 +84,8 @@ class PrepareStats:
     text_plans: Tuple[Plan, ...] = ()  # not a count: the table the text marks in the prepared SVG index (``text_marks``)
     text_clipped: int = 0         # characters of texts on a path that lie off the path: a browser does not draw them, nor does the slide
     external_dropped: int = 0     # web fonts and @import rules removed (svg2ooxml would fetch them; see ``external_resources``)
+    drawn: int = 0                # pictures and non-empty texts the prepared document draws (an empty slide for them is a failure, not an empty SVG)
+    swaps: Swaps = Swaps({})      # not a count: the large bitmaps kept out of the prepared SVG, to be put back into the package (``bitmap_swap``)
 
 
 def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMITS) -> Tuple[str, PrepareStats]:
@@ -106,6 +111,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
         raise NestingTooDeepError(f"the SVG nests more than {limits.max_parse_depth} elements deep")
     check_text_depth(root, limits)  # the tspan walkers below recurse
     check_complexity(root, limits)  # before any pass that is not linear
+    check_pixels(root, limits)  # from the headers of the embedded bitmaps, before any is decoded
     circular = drop_circular_uses(root)  # before anything follows a <use>
     external = drop_external_resources(root)  # first: nothing below may see a reference the converter would fetch
     as_written, failed_first = run_detectors(root)  # before any rewrite: constructs a later step removes are still seen
@@ -152,13 +158,18 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     encoded = encode_texts(root)  # after every text rewrite: what svg2ooxml loses is written into the characters
     collapsed = collapse_wrappers(root, limits)  # last: every step above read the groups as written
     check_drawn(root, limits)  # every piece of text is a shape of its own by now
+    drawn = count_certain(root)
+    unfiltered, lost = drop_bitmap_filters(root)  # svg2ooxml would replace the picture by a grey square
+    unsupported = merge(unsupported, lost)
+    swaps = substitute(root, cfg.stand_in_bytes)  # last of the bitmap steps: svg2ooxml places bitmaps, it does not read them
     chunked = split_wide_groups(root, limits)
     check_limits(root, limits)
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
             or baselines.rewritten or shapes.removed or transforms.changed or elliptical or external.total or collapsed or encoded.texts_marked
-            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or viewports or chunked or circular or clipped):
+            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or viewports or chunked or circular or clipped
+            or swaps or unfiltered):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
-                                                   unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0
+                                                   unsupported_check_errors=check_errors, drawn=drawn)  # nothing changed: external_dropped is 0
     text = etree.tostring(root, encoding="unicode")
     return text, PrepareStats(bitmaps, styled, markers, split, rotated, scripts, before, len(text.encode("utf-8")), recovered,
                               unsupported, shapes.removed + viewports + circular, shapes.truncated, shapes.rewritten + geometry + clipped,
@@ -166,4 +177,4 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
                               transforms_ignored=transforms.ignored, shapes_invalid=shapes.invalid,
                               unsupported_check_errors=check_errors, external_dropped=external.total, groups_collapsed=collapsed,
                               numbers_invalid=sanitised.invalid + canvas.invalid, numbers_clamped=sanitised.clamped, canvas_scaled=canvas.scaled, dashes_dropped=dashes,
-                              text_plans=encoded.plans, text_clipped=on_paths.clipped)
+                              text_plans=encoded.plans, text_clipped=on_paths.clipped, drawn=drawn, swaps=swaps)

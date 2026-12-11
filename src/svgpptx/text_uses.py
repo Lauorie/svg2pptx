@@ -118,7 +118,7 @@ def _drop_clipped(clone: etree._Element, port: Viewport, origin: Tuple[float, fl
     return removed
 
 
-def _instance(use: etree._Element, target: etree._Element) -> Optional[etree._Element]:
+def symbol_instance(use: etree._Element, target: etree._Element) -> Optional[etree._Element]:
     """The group a use stands for, or None when its offset cannot be read."""
     x = to_user_units(use, use.get("x"), "x") if use.get("x") is not None else 0.0
     y = to_user_units(use, use.get("y"), "y") if use.get("y") is not None else 0.0
@@ -182,7 +182,7 @@ def inline_text_uses(root: etree._Element, limits: Limits = DEFAULT_LIMITS) -> i
                 logger.warning("texts drawn through <use> need more than %d copied elements: the rest is left to the converter",
                                limits.max_inlined_elements)
                 return replaced + changed + _drop_symbol_texts(root)
-            group = _instance(use, target)
+            group = symbol_instance(use, target)
             if group is None:
                 continue
             parent.replace(use, group)

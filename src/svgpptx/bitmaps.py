@@ -33,8 +33,23 @@ from lxml import etree
 from PIL import Image, UnidentifiedImageError
 from PIL.Image import DecompressionBombError, DecompressionBombWarning
 
-from .geometry import (XLINK_HREF, Box, ancestors_matrix, apply, box, element_matrix, format_matrix, invert,
-                          is_axis_aligned, length, linear_scale, multiply, remove_element, tag)
+from .geometry import (
+    XLINK_HREF,
+    Box,
+    ancestors_matrix,
+    apply,
+    box,
+    element_matrix,
+    format_matrix,
+    invert,
+    is_axis_aligned,
+    length,
+    linear_scale,
+    multiply,
+    remove_element,
+    tag,
+)
+from .text_uses import symbol_instance
 
 logger = logging.getLogger(__name__)
 
@@ -53,10 +68,12 @@ class BitmapConfig:
     Attributes:
         pixels_per_unit: Target bitmap pixels per SVG user unit of display size.
         jpeg_quality: Quality used when a JPEG is re-encoded.
+        stand_in_bytes: The length of a ``data:`` URI above which svg2ooxml is given a stand-in for the bitmap.
     """
 
     pixels_per_unit: float = 3.0
     jpeg_quality: int = 90
+    stand_in_bytes: int = 65536   # an embedded bitmap whose data: URI is longer is kept out of the document svg2ooxml parses (``bitmap_swap``)
 
 
 @dataclass(frozen=True)
@@ -291,7 +308,7 @@ def _inline_image_uses(root: etree._Element) -> int:
     A ``<use x y transform>`` is equivalent to a group with ``transform`` followed by
     ``translate(x, y)`` around the target, which is what is written.
     """
-    targets = {node.get("id"): node for node in root.iter(tag("image"), tag("g")) if node.get("id")}
+    targets = {node.get("id"): node for node in root.iter(tag("image"), tag("g"), tag("symbol")) if node.get("id")}
     inlined = 0
     for use in list(root.iter(tag("use"))):
         reference = (use.get("href") or use.get(XLINK_HREF) or "").strip()
@@ -305,6 +322,12 @@ def _inline_image_uses(root: etree._Element) -> int:
             continue
         x, y = length(use.get("x"), 0.0), length(use.get("y"), 0.0)
         if x is None or y is None:
+            continue
+        if target.tag == tag("symbol"):  # svg2ooxml draws the shapes of a symbol but not its bitmaps
+            instance = symbol_instance(use, target)
+            if instance is not None:
+                parent.replace(use, instance)
+                inlined += 1
             continue
         group = etree.Element(tag("g"))
         for key, value in use.attrib.items():

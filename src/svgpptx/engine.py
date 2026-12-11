@@ -151,8 +151,11 @@ class Engine:
         try:
             with private_font_cache():  # svg2ooxml caches embedded fonts under ~/.cache otherwise
                 self._exporter.convert_string(prepared, partial, source_path=label, policy_overrides=dict(POLICY_OVERRIDES))
-            repairs = repair_package(partial, self._quirks, prepare_stats.text_plans)
+            repairs = repair_package(partial, self._quirks, prepare_stats.text_plans, prepare_stats.swaps)
             summary = summarize(partial)
+            if summary.shapes == 0 and prepare_stats.drawn:
+                raise Failure(ErrorCode.CONVERSION_FAILED, f"svg2ooxml wrote an empty slide for a document that draws "
+                                                           f"{prepare_stats.drawn} pictures and texts")
             if summary.shapes == 0:
                 raise Failure(ErrorCode.EMPTY_SVG, "the SVG has nothing to draw (empty, truncated or only definitions)")
             size = partial.stat().st_size
@@ -183,6 +186,6 @@ class Engine:
             "canvas_scaled": prepare_stats.canvas_scaled, "dashes_dropped": prepare_stats.dashes_dropped,
             "values_clamped": repairs.values_clamped, "shapes_invalid": prepare_stats.shapes_invalid,
             "unsupported_check_errors": prepare_stats.unsupported_check_errors,
-            "root_rels_added": repairs.root_rels_added, **asdict(repairs.slides), **asdict(summary),
+            "bitmaps_restored": repairs.bitmaps_restored, "root_rels_added": repairs.root_rels_added, **asdict(repairs.slides), **asdict(summary),
         }
         return stats, warnings_of(prepare_stats)

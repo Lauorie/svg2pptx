@@ -16,6 +16,10 @@ class Limits:
 
     # the file itself (checked on the bytes, before anything is parsed)
     max_markup_bytes: int = 4 * 1024 * 1024   # bytes outside ``data:`` URIs; largest 70.6 KB (59x)
+    # embedded bitmaps, from their headers, before any is decoded (``bitmap_budget``)
+    # decoding takes 12 ms and, for the one bitmap being decoded, 4.4 MB a megapixel (measured to 177 megapixels)
+    max_image_pixels: int = 100_000_000      # width x height of one bitmap; largest 4.2 megapixels (24x); 1.2 s and 490 MB at the bound
+    max_document_pixels: int = 1_000_000_000  # of all bitmaps together; largest 24.1 megapixels (41x; 60 pictures of 2048 x 1152 are 142); 12 s at the bound
     # counted on the parsed document, every ``<use>`` expanded
     max_elements: int = 300_000        # elements of any kind; largest 809 (370x)
     max_drawn: int = 4000              # shapes, texts and images drawn, before and after preparation; largest 782 (5.1x)
@@ -38,7 +42,7 @@ class Limits:
     keep_group_depth: int = 12         # groups nested this deep or less stay PowerPoint groups when the work allows; largest 4
     max_nesting_work: int = 2 ** 17    # shapes and groups, each times 2**(groups around it); largest 7,352 (17.8x); 0.1 to 3 s by kind of shape
     # svg2ooxml compares every pair of shapes in a group: more than ``max_siblings`` are put into groups of ``sibling_chunk``
-    max_siblings: int = 1000           # largest group of the development files: 782 shapes
+    max_siblings: int = 1000           # largest group of the development files: 186 shapes (the file with 782 shapes has no group over 186)
     sibling_chunk: int = 250           # 3,990 shapes in one group take 10 s, in groups of 250 they take 2.3 s
 
 
