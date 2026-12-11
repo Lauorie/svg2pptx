@@ -13,7 +13,7 @@ from acceptance.thresholds import Thresholds, load_thresholds, max_verdict, thre
 ROOT = Path(__file__).resolve().parents[2]
 TOML = ROOT / "acceptance" / "thresholds.toml"
 PKG = ROOT / "acceptance"
-FROZEN_DIGEST = "cae04f72d97b"
+FROZEN_DIGEST = "f7ef86c5fd7f"
 
 
 def _text() -> str:

@@ -68,7 +68,7 @@ def libreoffice_checks(rows: Sequence[ImageRow], t: Thresholds) -> List[Check]:
               f"{len(scores)} 张；LibreOffice 的字体与排版不同于 PowerPoint"),
         Check("lo_ssim_p5", "SSIM 5 分位", None, f"{percentile(scores, 5):.3f}（门槛 {t.ssim.p5}，仅供参照）", None, "libreoffice"),
         Check("lo_tile_min", "最差分块 SSIM", None, f"{min(tiles):.3f}（门槛 {t.ssim.tile_min}，仅供参照）", None, "libreoffice"),
-        Check("lo_edge_recall", "边缘召回率最低值", None, f"{min(recalls):.3f}（未设门槛）", None, "libreoffice",
+        Check("lo_edge_recall", "边缘召回率最低值", None, f"{min(recalls):.3f}（门槛 {t.ssim.edge_recall_min}，仅供参照）", None, "libreoffice",
               "参考图的边缘在渲染图附近也存在的比例；用来发现线条图局部丢失"),
     ]
     if ious:
@@ -85,7 +85,8 @@ def unverified_checks(t: Thresholds, windows_results: Optional[str]) -> List[Che
         Check("pp_repair", "PowerPoint 打开无修复提示", f"≤ {t.open.powerpoint_repair_prompts_max}", None, None, "unverified", need_windows),
         Check("wps_repair", "WPS 打开无修复提示", f"≤ {t.open.wps_repair_prompts_max}", None, None, "unverified", need_windows),
         Check("ssim", "SSIM（Chromium 对比 PowerPoint / WPS 导出图）",
-              f"最低 ≥ {t.ssim.min}，5 分位 ≥ {t.ssim.p5}，最差分块 ≥ {t.ssim.tile_min}", None, None, "unverified", need_windows),
+              f"最低 ≥ {t.ssim.min}，5 分位 ≥ {t.ssim.p5}，最差分块 ≥ {t.ssim.tile_min}，边缘召回率每张 ≥ {t.ssim.edge_recall_min}",
+              None, None, "unverified", need_windows),
         Check("text_box_iou", "文本框位置 IoU（PowerPoint 文字墨迹范围）",
               f"中位数 ≥ {t.text_box.iou_median_min}，5 分位 ≥ {t.text_box.iou_p5_min}", None, None, "unverified", need_windows),
         Check("end_to_end", "原始 PNG 端到端对比", None, None, None, "unverified", "尚未接入（只报告，不设门槛）"),

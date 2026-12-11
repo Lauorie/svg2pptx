@@ -32,3 +32,5 @@
 约束：遵守机器资源限制（并行不超过 8 进程，重任务降优先级）；发现的问题修到底，不列成已知限制交差。
 
 2026-12-11 用户决定：阈值同意（`acceptance/thresholds.toml` 冻结，sha256 前 12 位 cae04f72d97b）；同意 git init 并按任务提交；执行方式 Subagent-driven。
+
+2026-12-11 用户决定（二）：坏位图统一丢弃并告警；新增边缘召回率门槛 `[ssim] edge_recall_min = 0.90`（阈值摘要变为 f7ef86c5fd7f，见 `acceptance/threshold_changes.md`）。

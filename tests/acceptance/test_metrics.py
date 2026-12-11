@@ -67,6 +67,7 @@ def test_a_missing_half_of_a_sparse_picture_passes_the_ssim_gates_but_not_edge_r
     report = ssim_report(reference, picture(tmp_path / "b.png", kind, blank_right_half=True), THRESHOLDS)
     assert report.score >= THRESHOLDS.ssim.min and report.tile_min >= THRESHOLDS.ssim.tile_min
     assert 0.4 < report.edge_recall < 0.6
+    assert report.edge_recall < THRESHOLDS.ssim.edge_recall_min  # the gate added for exactly this case
     assert report.edge_precision > 0.95
 
 

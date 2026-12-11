@@ -66,6 +66,7 @@ class Ssim:
     p5: float
     tile_grid: int
     tile_min: float
+    edge_recall_min: float
 
 
 @dataclass(frozen=True)
