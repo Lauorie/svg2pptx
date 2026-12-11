@@ -231,7 +231,7 @@ class Converter:
         try:
             with private_font_cache():  # svg2ooxml caches embedded fonts under ~/.cache otherwise
                 self._exporter.convert_string(prepared, partial, source_path=label, policy_overrides=dict(POLICY_OVERRIDES))
-            repairs = repair_package(partial, self._quirks)
+            repairs = repair_package(partial, self._quirks, prepare_stats.text_plans)
             summary = summarize(partial)
             if summary.shapes == 0:
                 raise _Failure(ErrorCode.EMPTY_SVG, "the SVG has nothing to draw (empty, truncated or only definitions)")

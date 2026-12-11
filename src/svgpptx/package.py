@@ -12,7 +12,7 @@ import shutil
 import zipfile
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Iterable, List
+from typing import Iterable, List, Sequence
 
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -20,6 +20,7 @@ from pptx.shapes.base import BaseShape
 
 from .emu_limits import clamp_numbers
 from .slide_fixes import ConverterQuirks, SlideFixes, fix_slide
+from .text_marks import Plan
 
 ROOT_RELS = "_rels/.rels"
 SLIDE_PREFIX = "ppt/slides/slide"
@@ -62,12 +63,13 @@ def read_slide(pptx_path: Path) -> bytes:
         return package.read(f"{SLIDE_PREFIX}1.xml")
 
 
-def repair_package(pptx_path: Path, quirks: ConverterQuirks) -> Repairs:
+def repair_package(pptx_path: Path, quirks: ConverterQuirks, text_plans: Sequence[Plan] = ()) -> Repairs:
     """Rewrite a package in place, fixing what is wrong with it.
 
     Args:
         pptx_path: Package to repair.
         quirks: Converter defects to correct (found once per run by a probe conversion).
+        text_plans: The plan table of the text marks in the slides (``PrepareStats.text_plans``).
 
     Raises:
         zipfile.BadZipFile: When the file is not a zip package.
@@ -83,7 +85,7 @@ def repair_package(pptx_path: Path, quirks: ConverterQuirks) -> Repairs:
                 data, clamped = clamp_numbers(data)
                 values_clamped += clamped
             if name.startswith(SLIDE_PREFIX) and name.endswith(".xml"):
-                data, fixes = fix_slide(data, quirks)
+                data, fixes = fix_slide(data, quirks, text_plans)
                 for field in fields(SlideFixes):
                     totals[field.name] += getattr(fixes, field.name)
             target.writestr(name, data)

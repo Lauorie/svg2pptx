@@ -95,7 +95,7 @@ else:
 `stats` 里的键：`svg_bytes`、`prepared_bytes`、`pptx_bytes`；`shapes`、`pictures`、`text_shapes`（产物里的形状 / 图片 / 文本框数量）；
 `images`、`images_cropped`、`images_shrunk`、`image_uses_inlined`、`images_baked`、`images_external_dropped`、`images_unreadable`；
 `css_styled`、`markers_inherited`、`texts_split`、`texts_rotation_tagged`、`script_runs_marked`、`xml_recovered`、`root_rels_added`；
-`line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`；
+`line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`、`text_runs_decoded`、`text_runs_planned`、`east_asian_runs`（文字修正，见下表）；
 几何改写（按浏览器的画法处理形状与路径）：`shapes_removed`（浏览器不会画的形状，如负宽高、零尺寸、`points` 含坏记号，转换前已删掉）、`paths_truncated`（路径数据中途出错，只画到出错前，与浏览器一致；这是输入有问题的信号，想提示用户时看这个键）、`geometry_rewritten`、`rects_as_paths`（非等比缩放下的圆角矩形改写为带椭圆弧的路径）、`transforms_rewritten`（CSS `transform` / `transform-origin` 等折算成一个矩阵）、`transforms_ignored`（写法无效而被忽略的 `transform` 属性）、`shapes_invalid`（`shapes_removed` 中因值无效而删的部分，不含合法的零尺寸）、`unsupported_check_errors`（出错的不支持特性检测器个数；检测器报错不会让转换失败，但对应特性可能漏报）。
 
 `error_code`（`svgpptx.ErrorCode`）：
@@ -181,6 +181,7 @@ else:
 | 文本框绕锚点旋转、删除漏进文字的记号并缩回宽度 | 配合预处理的旋转记号 |
 | 记号字符改成原生上标/下标 | 配合预处理的上下标记号 |
 | 删掉 `a:t` 上的 `xml:space` 属性（空格留在文字里）；统计键 `text_space_attributes_removed` | svg2ooxml 给首尾带空格的文字段写了 `xml:space="preserve"`，ECMA-376 不允许 `a:t` 带属性，XSD 校验报错 |
+| 含中日韩字符的文字段补写东亚字体 `a:ea`（保留 svg2ooxml 写的 `a:latin`）：优先取 SVG `font-family` 列表里第一个中日韩字体（如 SimSun、Microsoft YaHei、Noto Sans SC、思源系列或中文字体名），否则按文字和字体类别取默认值（汉字：衬线 SimSun、无衬线 Microsoft YaHei、等宽 SimHei、手写 KaiTi；假名 Yu Mincho / Yu Gothic；谚文 Batang / Malgun Gothic；完全没写 font-family 按衬线处理）；统计键 `east_asian_runs`。做法：预处理把 svg2ooxml 会丢的文字属性写成字符里的标记（Unicode 非字符 U+FDD0..U+FDD2，见 `text_marks.py`），转换后从幻灯片里读回并删掉；`text_runs_decoded` / `text_runs_planned` 是带标记 / 被修正的文字段数 | svg2ooxml 只把第一个字体写成 `a:latin`，主题里也没有东亚字体，PowerPoint 只能自己猜中文用什么字体 |
 
 转换时传的策略：`image.colorspace_normalization=skip`（默认会丢位图透明通道）；
 `geometry.simplify_paths=False`、`detect_preset_shapes=False`（默认会把 16 段以上的折线按 1–1.5px 容差拟合成曲线，小图标走形）。

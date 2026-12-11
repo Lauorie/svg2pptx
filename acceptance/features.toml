@@ -1398,9 +1398,22 @@ note = "ASCII, Latin-1, Latin Extended, Greek, Cyrillic and general punctuation 
 [[feature]]
 id = "text.cjk"
 group = "text"
-status = "pending"
-tests = []
-note = "Chinese, Japanese, Korean and full-width punctuation, alone or mixed with Latin and digits in one run, reach a:t unchanged, centring works (pins in tests/defects/test_text_pins.py). DEFECT: no a:ea typeface is ever written for such a run (only a:latin; the package theme leaves a:ea empty), so PowerPoint picks the East Asian font and an SVG family such as SimSun is ignored for the glyphs: tests/defects/test_text_pending.py::test_cjk_runs_name_an_east_asian_typeface. The frame width is estimated at 0.6 em per character, narrower than full-width glyphs (harmless for wrap none)."
+status = "supported"
+tests = [
+  "tests/features/test_text_cjk.py::test_cjk_characters_and_fullwidth_punctuation_are_kept",
+  "tests/features/test_text_cjk.py::test_a_centred_cjk_text_is_centred",
+  "tests/features/test_text_cjk.py::test_the_east_asian_face_named_by_the_svg_is_used",
+  "tests/features/test_text_cjk.py::test_default_east_asian_face_by_script_and_kind_of_family",
+  "tests/features/test_text_cjk.py::test_without_any_font_family_the_default_is_the_serif_face_as_in_a_browser",
+  "tests/features/test_text_cjk.py::test_the_family_is_found_wherever_it_is_set",
+  "tests/features/test_text_cjk.py::test_only_the_runs_with_east_asian_characters_get_the_face",
+  "tests/features/test_text_cjk.py::test_the_alignment_point_stays_on_x_when_the_face_is_written",
+  "tests/features/test_text_cjk.py::test_a_latin_text_is_untouched",
+  "tests/features/test_text_cjk.py::test_stacked_cjk_lines_each_name_the_face",
+  "tests/features/test_text_cjk.py::test_fullwidth_punctuation_alone_counts_as_east_asian",
+  "tests/features/test_text_cjk.py::test_runs_with_an_east_asian_face_are_valid_drawingml",
+]
+note = "Chinese, Japanese, Korean and full-width punctuation, alone or mixed with Latin and digits in one run, reach a:t unchanged in one frame (left edge x, top y - 0.8 em, centring and end alignment keep their point on x). Every run with an East Asian character names an a:ea typeface beside the a:latin svg2ooxml writes (PowerPoint draws Latin characters with a:latin and East Asian ones with a:ea, so a mixed run needs both): the first East Asian face of the computed font-family list (a known name such as SimSun, Microsoft YaHei, Noto Sans SC, Source Han ..., or a name written in East Asian characters), else a default by script and kind of the list (Han: serif SimSun, sans-serif Microsoft YaHei, monospace SimHei, cursive KaiTi; kana: Yu Mincho / Yu Gothic; Hangul: Batang / Malgun Gothic; no font-family at all counts as serif, as in a browser): svgpptx.text_fonts. Runs without such characters get no a:ea. The family is read from attribute, style, style sheet, an ancestor group or the tspan itself. Chromium picks its fallback face from the fonts installed on the machine, so the face drawn is not compared; which face PowerPoint finally shows depends on the fonts installed there. The frame width is the converter's estimate of 0.6 em per character, narrower than full-width glyphs (harmless: wrap is none and the alignment point is kept). Stat east_asian_runs."
 
 [[feature]]
 id = "text.symbols"

@@ -25,6 +25,8 @@ from .nesting import MAX_PARSE_DEPTH, NestingTooDeepError, check_limits, check_t
 from .markers import inherit_markers, tag_marked_lines
 from .rounded_rects import rounded_rects_to_paths
 from .shape_rules import apply_shape_rules
+from .text_encode import encode_texts
+from .text_marks import Plan
 from .text import mark_script_runs, normalise_whitespace, split_stacked_texts, tag_rotated_texts
 from .transforms import normalise_transforms
 from .tspans import flatten_tspans, inherit_text_anchor
@@ -60,6 +62,7 @@ class PrepareStats:
     dashes_dropped: int = 0       # strokes with too many dashes drawn solid (``complexity``)
     canvas_scaled: bool = False   # a canvas larger than any slide, shrunk to fit one (``canvas``)
     groups_collapsed: int = 0     # wrapper groups nested too deep for svg2ooxml, merged into their parents (``nesting``)
+    text_plans: Tuple[Plan, ...] = ()  # not a count: the table the text marks in the prepared SVG index (``text_marks``)
     external_dropped: int = 0     # web fonts and @import rules removed (svg2ooxml would fetch them; see ``external_resources``)
 
 
@@ -111,10 +114,11 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     styled += flatten_tspans(root)  # after splitting: the lines' inline tspans become flat runs
     scripts = mark_script_runs(root)  # before tagging: a shifted tspan would break the text into several boxes
     rotated = tag_rotated_texts(root)  # after splitting, so every line carries its own anchor
+    encoded = encode_texts(root)  # after every text rewrite: what svg2ooxml loses is written into the characters
     collapsed = collapse_wrappers(root)  # last: every step above read the groups as written
     check_limits(root)
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
-            or shapes.removed or transforms.changed or elliptical or external.total or collapsed
+            or shapes.removed or transforms.changed or elliptical or external.total or collapsed or encoded.texts_marked
             or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
                                                    unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0
@@ -124,4 +128,5 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
                               rects_as_paths=elliptical, transforms_rewritten=transforms.changed,
                               transforms_ignored=transforms.ignored, shapes_invalid=shapes.invalid,
                               unsupported_check_errors=check_errors, external_dropped=external.total, groups_collapsed=collapsed,
-                              numbers_invalid=sanitised.invalid + canvas.invalid, numbers_clamped=sanitised.clamped, canvas_scaled=canvas.scaled, dashes_dropped=dashes)
+                              numbers_invalid=sanitised.invalid + canvas.invalid, numbers_clamped=sanitised.clamped, canvas_scaled=canvas.scaled, dashes_dropped=dashes,
+                              text_plans=encoded.plans)

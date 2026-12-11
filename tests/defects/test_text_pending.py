@@ -318,12 +318,6 @@ def test_no_break_and_unicode_spaces_are_kept(convert: Convert, text_in: str) ->
 
 # --- text.cjk ---------------------------------------------------------------------------------------
 
-@d("a run with Chinese, Japanese or Korean characters names no a:ea typeface (only a:latin), so PowerPoint picks the East Asian font")
-@pytest.mark.parametrize("family", ["Arial", "SimSun, serif", "sans-serif"])
-def test_cjk_runs_name_an_east_asian_typeface(convert: Convert, family: str) -> None:
-    run = only_box(convert(f'<text x="10" y="50" font-size="20" font-family="{family}">中文 日本語 한국어</text>')[1]).runs[0]
-    assert run.east_asian
-
 
 # --- text.private-use -------------------------------------------------------------------------------
 

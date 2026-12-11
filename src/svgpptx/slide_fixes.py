@@ -19,12 +19,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from lxml import etree
 
 from .markers import MARKER_TAG
 from .text_fixes import apply_script_runs, apply_text_rotations, strip_text_space_attributes
+from .text_marks import Plan
+from .text_runs import apply_text_marks
 
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -74,6 +76,9 @@ class SlideFixes:
     texts_rotated: int = 0
     script_runs: int = 0
     text_space_attributes_removed: int = 0
+    text_runs_decoded: int = 0   # runs that carried a mark of ``text_marks`` (properties or protected spaces)
+    text_runs_planned: int = 0   # runs whose properties were corrected from a mark
+    east_asian_runs: int = 0     # runs with Chinese, Japanese or Korean characters given an a:ea typeface
 
 
 def _frame(shape: etree._Element) -> Optional[Tuple[float, float, float, float]]:
@@ -284,8 +289,8 @@ def _fix_line(shape: etree._Element, line: etree._Element, quirks: ConverterQuir
     return removed, kept
 
 
-def fix_slide(slide_xml: bytes, quirks: ConverterQuirks) -> Tuple[bytes, SlideFixes]:
-    """Apply every correction to one slide part."""
+def fix_slide(slide_xml: bytes, quirks: ConverterQuirks, text_plans: Sequence[Plan] = ()) -> Tuple[bytes, SlideFixes]:
+    """Apply every correction to one slide part; ``text_plans`` is the table the text marks index (``PrepareStats.text_plans``)."""
     root = etree.fromstring(slide_xml)
     lines = removed = kept = gradients = 0
     for shape in list(root.iter(SHAPE)):
@@ -302,10 +307,12 @@ def fix_slide(slide_xml: bytes, quirks: ConverterQuirks) -> Tuple[bytes, SlideFi
         for gradient in root.iter(f"{{{A_NS}}}lin"):
             gradient.set("ang", str((QUARTER_TURN - int(gradient.get("ang") or 0)) % FULL_TURN))
             gradients += 1
+    marks = apply_text_marks(root, text_plans)  # first: the frames are scaled back before a rotation turns them about their anchor
     rotated = apply_text_rotations(root)
     scripts = apply_script_runs(root)
     spaces = strip_text_space_attributes(root)  # unconditional: not a probe-detected quirk
-    fixes = SlideFixes(lines, removed, kept, gradients, rotated, scripts, spaces)
+    fixes = SlideFixes(lines, removed, kept, gradients, rotated, scripts, spaces, marks.runs_decoded, marks.runs_planned,
+                       marks.east_asian_runs)
     if fixes == SlideFixes():
         return slide_xml, fixes
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True), fixes

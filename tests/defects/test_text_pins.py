@@ -299,15 +299,6 @@ def test_a_zero_width_space_is_kept(convert: Convert) -> None:
     assert only_box(convert(text(content="A\u200bB"))[1]).text == "A\u200bB"
 
 
-@pytest.mark.parametrize("sample", ["中文", "日本語のテキスト", "한국어 텍스트", "你好，世界！（测试）「引用」", "中文 mixed English 日本語 한국어 123"])
-def test_cjk_characters_and_fullwidth_punctuation_are_kept(convert: Convert, sample: str) -> None:
-    box = only_box(convert(text('font-family="Arial"', sample))[1])
-    assert (box.text, box.lines, len(box.runs)) == (sample, 1, 1)
-
-
-def test_a_centred_cjk_text_is_centred(convert: Convert) -> None:
-    box = only_box(convert(text('text-anchor="middle"', "中文标题", x=200))[1])
-    assert box.algn == "ctr" and box.x + box.w / 2 == pytest.approx(200, abs=0.06)
 
 
 def test_other_private_use_characters_are_kept(convert: Convert) -> None:

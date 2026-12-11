@@ -7,12 +7,15 @@ only read; expected values are always written in the tests from the SVG.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
 from lxml import etree
 
-from conftest import A, P
+from acceptance.validate_xsd import validate
+from conftest import A, P, svg_document
+from svgpptx import Converter
 
 EMU = 9525.0
 ASCENT = 0.8        # converter convention: box top = baseline y - 0.8 em (Chromium's Arial ascent is 0.9 em)
@@ -154,3 +157,11 @@ def only_box(root: etree._Element) -> Box:
 def px(points: float) -> float:
     """DrawingML points as SVG px (a px is 0.75 pt)."""
     return points / 0.75
+
+
+def xsd_findings(converter: Converter, folder: Path, body: str) -> List[object]:
+    """Convert SVG content and validate the package against the ECMA-376 schemas; the findings (none for a valid package)."""
+    target = folder / "xsd.pptx"
+    result = converter.convert_text(svg_document(body), target)
+    assert result.ok, result.error_message
+    return list(validate(target))
