@@ -1,8 +1,8 @@
 """Rewrite an SVG into the form svg2ooxml converts correctly.
 
-Parses the document once, resolves its CSS into attributes (``css``), applies the
-bitmap rewrites (``bitmaps``), the marker rewrite (``markers``) and the text rewrites (``text``), and
-serialises it again.
+Parses the document once, looks for features the converter cannot draw (``unsupported``),
+resolves its CSS into attributes (``css``), applies the bitmap rewrites (``bitmaps``), the marker
+rewrite (``markers``) and the text rewrites (``text``), and serialises it again.
 """
 from __future__ import annotations
 
@@ -13,11 +13,12 @@ from typing import Tuple
 from lxml import etree
 
 from .bitmaps import BitmapConfig, BitmapStats, rewrite_bitmaps
-from .lenient import parse_svg
 from .css import inline_css, normalise_font_weights
+from .lenient import parse_svg
 from .markers import inherit_markers, tag_marked_lines
-from .tspans import flatten_tspans, inherit_text_anchor
 from .text import mark_script_runs, normalise_whitespace, split_stacked_texts, tag_rotated_texts
+from .tspans import flatten_tspans, inherit_text_anchor
+from .unsupported import find_unsupported
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ class PrepareStats:
     bytes_before: int
     bytes_after: int
     xml_recovered: bool
+    unsupported: Tuple[str, ...] = ()  # ids of the features the converter cannot draw (``unsupported.DETECTORS``)
 
 
 def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
@@ -52,6 +54,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     """
     before = len(svg_text.encode("utf-8"))
     root, recovered = parse_svg(svg_text)
+    unsupported = find_unsupported(root)  # before any rewrite: detectors see the document as written
     styled = inline_css(root)  # first: everything below reads plain attributes
     styled += normalise_font_weights(root)
     styled += normalise_whitespace(root)
@@ -65,6 +68,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     scripts = mark_script_runs(root)  # before tagging: a shifted tspan would break the text into several boxes
     rotated = tag_rotated_texts(root)  # after splitting, so every line carries its own anchor
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered):
-        return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False)
+        return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported)
     text = etree.tostring(root, encoding="unicode")
-    return text, PrepareStats(bitmaps, styled, markers, split, rotated, scripts, before, len(text.encode("utf-8")), recovered)
+    return text, PrepareStats(bitmaps, styled, markers, split, rotated, scripts, before, len(text.encode("utf-8")), recovered,
+                              unsupported)

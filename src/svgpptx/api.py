@@ -59,6 +59,7 @@ class ConversionWarning(str, Enum):
     XML_RECOVERED = "xml_recovered"                      # the SVG was not well-formed and was parsed leniently
     EXTERNAL_IMAGES_DROPPED = "external_images_dropped"  # images given by path/URL instead of embedded were removed
     UNREADABLE_BITMAPS = "unreadable_bitmaps"            # embedded bitmaps whose data is corrupt
+    UNSUPPORTED_FEATURE = "unsupported_feature"          # the SVG uses features the converter cannot draw; see stats["unsupported"]
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,8 @@ def _warnings(stats: PrepareStats) -> Tuple[ConversionWarning, ...]:
         found.append(ConversionWarning.EXTERNAL_IMAGES_DROPPED)
     if stats.bitmaps.unreadable:
         found.append(ConversionWarning.UNREADABLE_BITMAPS)
+    if stats.unsupported:
+        found.append(ConversionWarning.UNSUPPORTED_FEATURE)
     return tuple(found)
 
 
@@ -230,6 +233,7 @@ class Converter:
             "css_styled": prepare_stats.css_styled, "markers_inherited": prepare_stats.markers_inherited,
             "texts_split": prepare_stats.texts_split, "texts_rotation_tagged": prepare_stats.texts_rotated,
             "script_runs_marked": prepare_stats.script_runs, "xml_recovered": prepare_stats.xml_recovered,
+            "unsupported": list(prepare_stats.unsupported),
             "root_rels_added": repairs.root_rels_added, **asdict(repairs.slides), **asdict(summary),
         }
         return stats, _warnings(prepare_stats)
