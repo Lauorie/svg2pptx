@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import List, Optional
+from typing import Dict, List
 
 from lxml import etree
 
@@ -33,40 +33,62 @@ def is_similarity(matrix: Matrix, tolerance: float = 1e-9) -> bool:
     return abs(a * a + b * b - c * c - d * d) <= tolerance * scale and abs(a * c + b * d) <= tolerance * scale
 
 
-def _href(use: etree._Element) -> str:
-    return use.get("href") or use.get(XLINK_HREF) or ""
+URL_REFERENCE = re.compile(r"url\(\s*['\"]?#([^'\")\s]+)")
 
 
-def _referencers(container: etree._Element, root: etree._Element) -> List[etree._Element]:
-    """The elements that place a definition: ``use`` elements by ``href``, anything else by a ``url(#id)`` property."""
-    identifier = container.get("id")
-    if not identifier:
-        return []
-    found = [use for use in root.iter(tag("use")) if _href(use) == f"#{identifier}"]
-    pattern = re.compile(rf"url\(\s*['\"]?#{re.escape(identifier)}['\"]?\s*\)")
-    found += [e for e in root.iter() if isinstance(e.tag, str) and any(pattern.search(v) for k, v in e.attrib.items() if k != "id")]
-    return found
+class _Index:
+    """Who places or references what, built once per document (a scan per rect would be quadratic)."""
+
+    def __init__(self, root: etree._Element) -> None:
+        self.holders: Dict[str, List[etree._Element]] = {}
+        for element in root.iter():
+            if not isinstance(element.tag, str):
+                continue
+            for name, value in element.attrib.items():
+                if name == "id":
+                    continue
+                found = [value[1:]] if name in ("href", XLINK_HREF) and value.startswith("#") else URL_REFERENCE.findall(value)
+                for identifier in found:
+                    self.holders.setdefault(identifier, []).append(element)
+        self._bases: Dict[str, List[Matrix]] = {}
+        self._similar: Dict[str, bool] = {}
+
+    def bases(self, identifier: str) -> List[Matrix]:
+        """The transform each holder of an id applies to what it holds (a use also moves it by x, y)."""
+        if identifier not in self._bases:
+            matrices = []
+            for holder in self.holders.get(identifier, []):
+                move = (1.0, 0.0, 0.0, 1.0, to_user_units(holder, holder.get("x"), "x") or 0.0, to_user_units(holder, holder.get("y"), "y") or 0.0)
+                matrices.append(multiply(element_matrix(holder), move if holder.tag == tag("use") else IDENTITY))
+            self._bases[identifier] = matrices
+            self._similar[identifier] = all(is_similarity(m) for m in matrices)
+        return self._bases[identifier]
+
+    def all_similar(self, identifier: str) -> bool:
+        self.bases(identifier)
+        return self._similar[identifier]
 
 
-def _instance_matrices(node: etree._Element, root: etree._Element) -> Optional[List[Matrix]]:
-    """The transforms the rect is drawn under; None when that cannot be told (the rect is converted to be safe)."""
+def _needs_path(node: etree._Element, index: _Index) -> bool:
+    """True when the rect may be drawn under a transform that is not a similarity (or that cannot be told)."""
     own = element_matrix(node)
     container = next((a for a in node.iterancestors() if a.tag in DEFINITIONS or a.tag == tag("defs")), None)
     if container is None:
-        return [own]
+        return not is_similarity(own)
     if container.tag != tag("defs") and (container.get("viewBox") or any(container.get(u) == "objectBoundingBox" for u in UNITS)):
-        return None  # the content is scaled by the viewBox or the bounding box of the element it applies to
+        return True  # the content is scaled by the viewBox or the bounding box of the element it applies to
     if container.tag == tag("defs"):  # the rect itself, or a group around it, is what a use points to
         chain = [node, *node.iterancestors()]
-        targets = [a for a in chain[:chain.index(container)] if a.get("id")]
+        targets = [a.get("id") for a in chain[:chain.index(container)] if a.get("id")]
     else:
-        targets = [container]
-    holders = [holder for target in targets for holder in _referencers(target, root)]
-    matrices = []
-    for holder in holders:
-        offset = (1.0, 0.0, 0.0, 1.0, to_user_units(holder, holder.get("x"), "x") or 0.0, to_user_units(holder, holder.get("y"), "y") or 0.0)
-        matrices.append(multiply(multiply(element_matrix(holder), offset if holder.tag == tag("use") else IDENTITY), own))
-    return matrices
+        targets = [container.get("id")] if container.get("id") else []
+    for identifier in targets:
+        if is_similarity(own):
+            if not index.all_similar(identifier):
+                return True
+        elif any(not is_similarity(multiply(base, own)) for base in index.bases(identifier)):
+            return True
+    return False
 
 
 def _path_data(x: float, y: float, w: float, h: float, rx: float, ry: float) -> str:  # noqa: PLR0917
@@ -79,6 +101,7 @@ def _path_data(x: float, y: float, w: float, h: float, rx: float, ry: float) -> 
 def rounded_rects_to_paths(root: etree._Element) -> int:
     """Rewrite the rounded rects drawn under a non-similarity transform as paths. Returns rects rewritten."""
     changed = 0
+    index = _Index(root)
     for node in list(root.iter(tag("rect"))):
         if node.get("rx") is None and node.get("ry") is None:
             continue
@@ -88,8 +111,7 @@ def rounded_rects_to_paths(root: etree._Element) -> int:
         radii = corner_radii(node, w, h)  # type: ignore[arg-type]
         if radii is None:
             continue
-        matrices = _instance_matrices(node, root)
-        if matrices is not None and all(is_similarity(m) for m in matrices):
+        if not _needs_path(node, index):
             continue
         node.tag = tag("path")
         for name in GEOMETRY:

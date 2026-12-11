@@ -110,3 +110,17 @@ def test_invalid_transform_attributes(text: str) -> None:
 ])
 def test_valid_transform_attributes(text: str, matrix: tuple) -> None:
     assert parse_attribute(text) == pytest.approx(matrix, abs=1e-12)
+
+
+# --- degenerate input to the bounding box (a crash here used to fail the conversion) ---------------
+
+@pytest.mark.parametrize("d, box", [
+    ("M10 10 A5 5 0 0 1 10 10 L50 50", (10, 10, 40, 40)),          # zero-length arc: omitted
+    ("M10 10 A0 5 0 0 1 20 30", (10, 10, 10, 20)),                  # zero radius: a line
+    ("M10 10 A5 5 0 0 1 10 10", (10, 10, 0, 0)),
+    ("M0 0 A1 1 0 0 1 100 0", (0, -50, 100, 50)),                    # radii too small are scaled up: the upper half circle of radius 50
+    ("M0 0 A1 1 0 1 0 100 0", (0, 0, 100, 50)),
+    ("M0 0 L1e999 10 L20 30", (0, 0, 20, 30)),                      # an infinite point is ignored
+])
+def test_path_box_survives_degenerate_arcs_and_non_finite_numbers(d: str, box: tuple) -> None:
+    assert path_box(d) == pytest.approx(box, abs=1e-6)

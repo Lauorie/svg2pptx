@@ -39,18 +39,14 @@ def test_geometry_expressions_are_reported(converter, tmp_path, body: str, defs:
 
 
 @pytest.mark.parametrize("body, defs", [
-    ('<rect width="50" height="50" style="transform:rotateX(60deg)" fill="red"/>', ""),
     ('<rect width="50" height="50" style="transform:perspective(100px) rotateY(30deg)" fill="red"/>', ""),
-    ('<rect width="50" height="50" style="transform:translate3d(1px,2px,3px)" fill="red"/>', ""),
-    ('<rect width="50" height="50" style="transform:matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)" fill="red"/>', ""),
+    ('<rect width="50" height="50" style="transform:matrix3d(1,0,0,0.01,0,1,0,0,0,0,1,0,0,0,0,1)" fill="red"/>', ""),   # a perspective part
+    ('<rect width="50" height="50" style="transform:rotateX(20deg) perspective(300px)" fill="red"/>', ""),
     ('<rect width="50" height="50" style="transform:translate(calc(1px + 2px),0)" fill="red"/>', ""),
     ('<rect width="50" height="50" style="transform:translate(10vw,0)" fill="red"/>', ""),
-    ('<rect width="50" height="50" style="translate:1px 2px 3px" fill="red"/>', ""),
-    ('<rect width="50" height="50" style="rotate:x 60deg" fill="red"/>', ""),
     ('<rect width="50" height="50" transform="rotate(90)" style="transform-origin:calc(1px + 2px) 0" fill="red"/>', ""),
     ('<g transform="rotate(90)" style="transform-box:fill-box;transform-origin:center"><rect width="50" height="50" fill="red"/></g>', ""),
     ('<text x="10" y="40" transform="rotate(90)" style="transform-box:fill-box">a</text>', ""),
-    ('<rect class="t" width="50" height="50" fill="red"/>', "<style>.t{transform:rotateZ(10deg) rotateX(20deg)}</style>"),
 ])
 def test_unresolvable_transforms_are_reported(converter, tmp_path, body: str, defs: str) -> None:
     result, root = _convert(converter, tmp_path, SQUARE + body, defs)
@@ -68,3 +64,15 @@ def test_unresolvable_transforms_are_reported(converter, tmp_path, body: str, de
 def test_resolvable_properties_are_not_reported(converter, tmp_path, body: str) -> None:
     result, _ = _convert(converter, tmp_path, SQUARE + body)
     assert result.stats["unsupported"] == []
+
+
+@pytest.mark.parametrize("body", [
+    '<rect width="calc(10px + 20px)" height="50" fill="red"/>',
+    '<rect width="30" height="50" rx="var(--r)" fill="red"/>',
+    '<circle cx="50" cy="50" r="calc(10px + 5px)" fill="red"/>',
+    '<rect x="calc(10px + 20px)" width="20" height="50" fill="red"/>',
+    '<ellipse cx="50" cy="50" rx="clamp(5px, 10px, 20px)" ry="4" fill="red"/>',
+])
+def test_calc_and_var_in_geometry_attributes_are_reported(converter, tmp_path, body: str) -> None:
+    result, _ = _convert(converter, tmp_path, SQUARE + body, "")
+    assert ConversionWarning.UNSUPPORTED_FEATURE in result.warnings

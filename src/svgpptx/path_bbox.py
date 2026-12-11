@@ -33,7 +33,9 @@ def _cubic_points(p0: Point, p1: Point, p2: Point, p3: Point) -> List[Point]:
 def _arc_points(start: Point, rx: float, ry: float, phi_deg: float, large: bool, sweep: bool, end: Point) -> List[Point]:  # noqa: PLR0917
     """End points and axis extrema of an elliptical arc (SVG 1.1 F.6.5, with the radii scaled up when too small)."""
     rx, ry = abs(rx), abs(ry)
-    if rx == 0 or ry == 0:
+    if start == end:
+        return [start]  # a zero-length arc is omitted (F.6.2)
+    if rx == 0 or ry == 0 or not all(map(math.isfinite, (rx, ry, phi_deg, *start, *end))):
         return [start, end]
     phi = math.radians(phi_deg % 360)
     cos, sin = math.cos(phi), math.sin(phi)
@@ -44,7 +46,7 @@ def _arc_points(start: Point, rx: float, ry: float, phi_deg: float, large: bool,
         rx, ry = rx * math.sqrt(scale), ry * math.sqrt(scale)
     num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1
     den = rx * rx * y1 * y1 + ry * ry * x1 * x1
-    coef = math.sqrt(max(0.0, num / den)) * (-1 if large == sweep else 1)
+    coef = math.sqrt(max(0.0, num / den)) * (-1 if large == sweep else 1) if den > 0 else 0.0
     cxp, cyp = coef * rx * y1 / ry, -coef * ry * x1 / rx
     cx, cy = cos * cxp - sin * cyp + (start[0] + end[0]) / 2, sin * cxp + cos * cyp + (start[1] + end[1]) / 2
     theta = math.atan2((y1 - cyp) / ry, (x1 - cxp) / rx)
@@ -104,6 +106,7 @@ def segments_box(segments: Tuple[Segment, ...]) -> Optional[Box]:
             points += _arc_points(current, a[0], a[1], a[2], bool(a[3]), bool(a[4]), end)
             current = end
         last_control, last_kind = control, kind
+    points = [p for p in points if math.isfinite(p[0]) and math.isfinite(p[1])]  # 1e999 and the like
     if not points:
         return None
     xs, ys = [p[0] for p in points], [p[1] for p in points]

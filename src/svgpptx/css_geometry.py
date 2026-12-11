@@ -13,6 +13,7 @@ CSS-wide keywords) stay in ``style``; ``unresolved`` finds them so the document 
 from __future__ import annotations
 
 import logging
+import re
 from typing import List, Mapping, Optional, Tuple
 
 import tinycss2
@@ -57,7 +58,7 @@ def _judge_path(value: str) -> Verdict:
     return ("unresolved", "") if any(item.type == "function" and item.lower_name in ("var", "calc") for item in items) else ("drop", "")
 
 
-def judge(name: str, value: str) -> Verdict:
+def judge(name: str, value: str, element: str = "") -> Verdict:
     """What to do with one declaration of a geometry property."""
     text = value.strip()
     if name == "d":
@@ -68,7 +69,10 @@ def judge(name: str, value: str) -> Verdict:
     if lowered == "auto":
         if name in ("rx", "ry"):
             return ("set", "")  # no attribute: the radius is auto
-        return ("set", "0") if name in ("width", "height") else ("drop", "")
+        if name in ("width", "height"):
+            # an image's auto size comes from the bitmap (its ratio): not known here, so not applied and reported
+            return ("unresolved", "") if element == "image" else ("set", "0")
+        return ("drop", "")
     parsed = parse_length(text)
     if parsed is None:
         functions = ("calc(", "var(", "min(", "max(", "clamp(", "env(")
@@ -106,7 +110,7 @@ def apply_css_geometry(root: etree._Element) -> int:
         found, rest = _declarations(node, names)
         keep: List[str] = []
         for name, value in found:  # a dropped declaration leaves an earlier valid one of the same name in force
-            verdict, text = judge(name, value)
+            verdict, text = judge(name, value, _local(node) or "")
             if verdict == "unresolved":
                 keep.append(f"{name}:{value}")
             elif verdict == "set":
@@ -125,13 +129,21 @@ def apply_css_geometry(root: etree._Element) -> int:
     return written
 
 
+FUNCTION_VALUE = re.compile(r"\b(?:calc|var|min|max|clamp)\(", re.IGNORECASE)
+
+
 def unresolved(root: etree._Element) -> bool:
     """True when a geometry property in CSS has a value that cannot be written as an attribute."""
     for node in root.iter():
         names = PROPERTIES.get(_local(node) or "")
-        if not names or not node.get("style"):
+        if not names:
+            continue
+        # Chromium evaluates calc()/var() in presentation attributes too (``width="calc(10px + 20px)"`` is 30 wide)
+        if any(FUNCTION_VALUE.search(node.get(name) or "") for name in names):
+            return True
+        if not node.get("style"):
             continue
         found, _ = _declarations(node, names)
-        if any(judge(name, value)[0] == "unresolved" for name, value in found):
+        if any(judge(name, value, _local(node) or "")[0] == "unresolved" for name, value in found):
             return True
     return False

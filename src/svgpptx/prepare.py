@@ -23,7 +23,7 @@ from .shape_rules import apply_shape_rules
 from .text import mark_script_runs, normalise_whitespace, split_stacked_texts, tag_rotated_texts
 from .transforms import normalise_transforms
 from .tspans import flatten_tspans, inherit_text_anchor
-from .unsupported import find_unsupported, merge
+from .unsupported import merge, run_detectors
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,9 @@ class PrepareStats:
     geometry_rewritten: int = 0   # geometry attributes written (CSS geometry properties, units, radii, path data)
     rects_as_paths: int = 0       # rounded rects under a non-uniform transform, written as paths (elliptical corners)
     transforms_rewritten: int = 0  # elements whose transform became one matrix (CSS transform, origin, invalid attribute)
+    transforms_ignored: int = 0   # ``transform`` attributes the grammar rejects, dropped as a browser ignores them
+    shapes_invalid: int = 0       # shapes removed for an invalid value (bad token, negative size); zero sizes are not counted
+    unsupported_check_errors: int = 0  # detectors that raised (their features may be used undetected)
 
 
 def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
@@ -64,9 +67,11 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     """
     before = len(svg_text.encode("utf-8"))
     root, recovered = parse_svg(svg_text)
-    as_written = find_unsupported(root)  # before any rewrite: constructs a later step removes are still seen
+    as_written, failed_first = run_detectors(root)  # before any rewrite: constructs a later step removes are still seen
     styled = inline_css(root)  # first: everything below reads plain attributes
-    unsupported = merge(as_written, find_unsupported(root))  # again: properties set only by style sheets are attributes now
+    resolved, failed_second = run_detectors(root)  # again: properties set only by style sheets are attributes now
+    unsupported = merge(as_written, resolved)
+    check_errors = failed_first + failed_second
     if unsupported:
         logger.warning("unsupported SVG features: %s", ", ".join(unsupported))
     geometry = apply_css_geometry(root)  # CSS geometry properties become attributes, before the shape rules read them
@@ -85,9 +90,12 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     scripts = mark_script_runs(root)  # before tagging: a shifted tspan would break the text into several boxes
     rotated = tag_rotated_texts(root)  # after splitting, so every line carries its own anchor
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
-            or shapes.removed or transforms or elliptical):
-        return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported)
+            or shapes.removed or transforms.changed or elliptical):
+        return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
+                                                   unsupported_check_errors=check_errors)
     text = etree.tostring(root, encoding="unicode")
     return text, PrepareStats(bitmaps, styled, markers, split, rotated, scripts, before, len(text.encode("utf-8")), recovered,
                               unsupported, shapes.removed, shapes.truncated, shapes.rewritten + geometry,
-                              rects_as_paths=elliptical, transforms_rewritten=transforms)
+                              rects_as_paths=elliptical, transforms_rewritten=transforms.changed,
+                              transforms_ignored=transforms.ignored, shapes_invalid=shapes.invalid,
+                              unsupported_check_errors=check_errors)

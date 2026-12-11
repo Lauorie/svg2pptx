@@ -12,7 +12,7 @@ from typing import Callable
 import pytest
 
 from conftest import Converted, shapes
-from features.shapegeom import commands, max_deviation, only, polyline, preset, rounded_rect_points
+from features.shapegeom import commands, frame_px, max_deviation, only, polyline, preset, rounded_rect_points
 from features.transform_math import IDENTITY, Matrix, apply, assert_outline, compose, rect_corners, rotate, scale, skew_x, skew_y, translate
 
 Convert = Callable[..., Converted]
@@ -187,8 +187,9 @@ def test_stroke_box_includes_half_the_stroke_width(convert: Convert) -> None:
 def test_transform_box_of_other_shapes(convert: Convert) -> None:
     _, root = convert('<polygon points="20,10 120,10 60,50" fill="red" transform="rotate(90)" style="transform-box:fill-box;transform-origin:25% 75%"/>')
     assert_outline(only(root), apply(rotate(90, 45, 40), [(20, 10), (120, 10), (60, 50)]))
-    _, root = convert('<circle cx="100" cy="100" r="30" fill="red" transform="translate(20 0)" style="transform-box:fill-box;transform-origin:0 0"/>')
-    assert only(root) is not None
+    # the origin decides where the circle ends up: rotating 90 degrees about the box corner (70, 70) moves its centre from (100, 100) to (40, 100)
+    _, root = convert('<circle cx="100" cy="100" r="30" fill="red" transform="rotate(90)" style="transform-box:fill-box;transform-origin:0 0"/>')
+    assert frame_px(only(root)) == pytest.approx((10, 70, 60, 60), abs=0.2)
     _, root = convert('<path d="M20 100 L100 100 L60 60 Z" fill="red" transform="rotate(180)" style="transform-box:fill-box;transform-origin:center"/>')
     assert_outline(only(root), apply(rotate(180, 60, 80), [(20, 100), (100, 100), (60, 60)]))
 
@@ -225,8 +226,99 @@ def test_skewed_rounded_rect_follows_the_shear(convert: Convert) -> None:
     assert max_deviation(ring, truth) <= 0.05
 
 
-def test_uniform_scale_and_rotation_keep_the_preset(convert: Convert) -> None:
-    _, root = convert('<rect x="20" y="10" width="100" height="40" rx="10" fill="red" transform="scale(2)"/>')
-    assert preset(only(root)) == "roundRect"
-    _, root = convert('<rect x="20" y="10" width="100" height="40" rx="10" fill="red" transform="rotate(30) scale(2)"/>')
-    assert len(shapes(root)) == 1
+def test_uniform_scale_keeps_the_preset_and_a_rotation_keeps_circular_corners(convert: Convert) -> None:
+    """A similarity needs no elliptical path: scale(2) stays a roundRect preset, rotate(30) scale(2) is baked into a custom
+    geometry (svg2ooxml does that for any rotation) whose corners are still circles of radius 20."""
+    result, root = convert('<rect x="20" y="10" width="100" height="40" rx="10" fill="red" transform="scale(2)"/>')
+    assert preset(only(root)) == "roundRect" and result.stats["rects_as_paths"] == 0
+    result, root = convert('<rect x="20" y="10" width="100" height="40" rx="10" fill="red" transform="rotate(30) scale(2)"/>')
+    assert result.stats["rects_as_paths"] == 0
+    (ring,) = polyline(commands(only(root))[0])
+    truth = apply(compose(rotate(30), scale(2)), rounded_rect_points(20, 10, 100, 40, 10, 10))
+    assert max_deviation(ring, truth) <= 0.1
+
+
+# --- the reference box with an offset viewBox, and the default origin of a fill-box --------------------
+
+RECT_A = 'x="-10" y="-10" width="20" height="40" fill="#ff0000"'   # in a viewBox of -100 -100 200 200 (slide px = user + 100)
+
+
+def _offset_view(converter, tmp_path, body: str):
+    from conftest import slide_root  # noqa: PLC0415
+    target = tmp_path / "o.pptx"
+    result = converter.convert_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-100 -100 200 200" width="200" height="200">'
+                                    f'<rect x="-100" y="-100" width="3" height="3" fill="#008000"/>{body}</svg>', target)
+    assert result.ok, result.error_message
+    return [s for s in shapes(slide_root(target)) if frame_px(s)[2] != pytest.approx(3, abs=0.01)][0]
+
+
+@pytest.mark.parametrize("origin, point", [
+    ("0px 0px", (0, 0)),         # the view-box reference box starts at the user-space origin, not at the viewBox corner
+    ("center", (100, 100)),      # Chromium, probes chromium_probes.py: the origin box is (0, 0, viewBox width, viewBox height)
+    ("right bottom", (200, 200)),
+    ("50% 25%", (100, 50)),
+    ("left top", (0, 0)),
+])
+def test_view_box_origin_ignores_the_viewbox_offset(converter, tmp_path, origin: str, point: tuple) -> None:
+    shape = _offset_view(converter, tmp_path, f'<rect {RECT_A} transform="scale(0.5)" style="transform-origin:{origin}"/>')
+    expected = apply(compose(translate(*point), scale(0.5), translate(-point[0], -point[1])), rect_corners((-10, -10, 20, 40)))
+    assert_outline(shape, [(x + 100, y + 100) for x, y in expected])
+
+
+def test_the_default_origin_of_a_fill_box_is_its_top_left_corner(converter, tmp_path) -> None:
+    shape = _offset_view(converter, tmp_path, '<rect x="-10" y="0" width="20" height="40" fill="#ff0000" transform="rotate(90)" style="transform-box:fill-box"/>')
+    expected = apply(rotate(90, -10, 0), rect_corners((-10, 0, 20, 40)))
+    assert_outline(shape, [(x + 100, y + 100) for x, y in expected])
+
+
+def test_the_default_origin_of_a_stroke_box_is_its_outer_corner(converter, tmp_path) -> None:
+    shape = _offset_view(converter, tmp_path, '<rect x="-10" y="0" width="20" height="40" stroke="#0000ff" stroke-width="10" fill="#ff0000" '
+                                              'transform="rotate(90)" style="transform-box:stroke-box"/>')
+    expected = apply(rotate(90, -15, -5), rect_corners((-10, 0, 20, 40)))
+    assert_outline(shape, [(x + 100, y + 100) for x, y in expected])
+
+
+def test_percent_translate_refers_to_the_viewbox_size_in_an_offset_viewbox(converter, tmp_path) -> None:
+    shape = _offset_view(converter, tmp_path, f'<rect {RECT_A} style="transform:translate(10%,0)"/>')
+    assert_outline(shape, [(x + 100 + 20, y + 100) for x, y in rect_corners((-10, -10, 20, 40))])
+
+
+# --- 3D functions without perspective: Chromium draws their xy projection ---------------------------
+
+@pytest.mark.parametrize("value, matrix", [
+    ("translate3d(30px,40px,0)", translate(30, 40)),
+    ("translate3d(30px,40px,50px)", translate(30, 40)),            # z moves nothing on the plane
+    ("translateZ(10px)", IDENTITY),
+    ("scale3d(0.5,0.5,1)", scale(0.5)),
+    ("scale3d(0.5,0.5,2)", scale(0.5)),
+    ("scaleZ(3)", IDENTITY),
+    ("rotateZ(10deg)", rotate(10)),
+    ("rotate3d(0,0,1,10deg)", rotate(10)),
+    ("rotate3d(0,0,2,10deg)", rotate(10)),                         # the axis is normalised
+    ("rotate3d(0,0,-1,10deg)", rotate(-10)),
+    ("rotateX(60deg)", scale(1, 0.5)),                             # y squeezed by cos 60 (Chromium paints 20,5-120,25)
+    ("rotateY(60deg)", scale(0.5, 1)),
+    ("matrix3d(1.2,0.3,0,0,-0.4,0.9,0,0,0,0,1,0,15,-7,0,1)", (1.2, 0.3, -0.4, 0.9, 15, -7)),
+    ("translate(5px,5px) rotateX(0deg) scale(2)", compose(translate(5, 5), scale(2))),
+])
+def test_3d_functions_without_perspective_are_their_2d_projection(convert: Convert, value: str, matrix: Matrix) -> None:
+    _, root = convert(f'<rect {BODY} style="transform:{value}"/>')
+    assert_outline(only(root), corners_of(matrix))
+
+
+@pytest.mark.parametrize("style, painted", [   # painted bounding boxes (x0, y0, x1, y1) from Chromium, see chromium_probes.py
+    ("transform:rotateX(60deg) rotateY(30deg)", (17, 13, 104, 77)),
+    ("transform:rotate3d(1,1,0,40deg) translate3d(10px,5px,30px)", (41, 3, 135, 51)),
+    ("translate:10px 20px 30px;rotate:x 40deg;scale:1 1 2", (30, 27, 130, 59)),
+    ("rotate:0 1 0 50deg", (12, 10, 78, 50)),
+    ("rotate:z 30deg", (0, 18, 99, 104)),
+])
+def test_combined_3d_rotations_match_what_chromium_paints(convert: Convert, style: str, painted: tuple) -> None:
+    _, root = convert(f'<rect {BODY} style="{style}"/>')
+    x, y, w, h = frame_px(only(root))
+    assert (max(x, 0), max(y, 0), x + w, y + h) == pytest.approx(painted, abs=1.6)
+
+
+def test_individual_3d_forms(convert: Convert) -> None:
+    _, root = convert(f'<rect {BODY} style="translate:30px 40px 5px;rotate:z 10deg"/>')
+    assert_outline(only(root), corners_of(compose(translate(30, 40), rotate(10))))

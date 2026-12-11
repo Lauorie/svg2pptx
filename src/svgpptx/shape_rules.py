@@ -40,16 +40,18 @@ class ShapeStats:
     removed: int = 0       # shapes (and elements clipped by an emptied clip path) that are not rendered, taken out
     truncated: int = 0     # paths cut at an error in their data
     rewritten: int = 0     # attributes changed
+    invalid: int = 0       # of the removed shapes, those dropped for an INVALID value (bad token, negative size), not a valid zero size
 
 
 class _Pass:
     """One run over a document; collects the counts and the clip paths that lost children."""
 
     def __init__(self) -> None:
-        self.removed = self.truncated = self.rewritten = 0
+        self.removed = self.truncated = self.rewritten = self.invalid = 0
         self.clips: Set[etree._Element] = set()
 
-    def remove(self, node: etree._Element) -> None:
+    def remove(self, node: etree._Element, invalid: bool = False) -> None:
+        self.invalid += invalid
         self.clips.update(a for a in node.iterancestors(tag("clipPath")))
         remove_element(node)
         self.removed += 1
@@ -89,6 +91,15 @@ def _fix_lengths(node: etree._Element, names: Tuple[Tuple[str, str], ...], run: 
             value = to_user_units(node, text, axis)
             if value is not None:
                 run.set(node, name, value)
+
+
+def _bad(node: etree._Element, names: Tuple[Tuple[str, str], ...], negative: bool = True) -> bool:
+    """True when a length is invalid (unparsable, or negative where a negative size is an error)."""
+    for name, axis in names:
+        state, value = _read(node, name, axis)
+        if state == "invalid" or (negative and state == "ok" and value is not None and value < 0):
+            return True
+    return False
 
 
 def _size(node: etree._Element, names: Tuple[Tuple[str, str], ...]) -> Optional[bool]:
@@ -137,7 +148,7 @@ def corner_radii(node: etree._Element, width: float, height: float) -> Optional[
 def _rect(node: etree._Element, run: _Pass) -> None:
     drawn = _size(node, (("width", "x"), ("height", "y")))
     if drawn is False:
-        run.remove(node)
+        run.remove(node, _bad(node, (("width", "x"), ("height", "y"))))
         return
     _fix_lengths(node, (("x", "x"), ("y", "y"), ("width", "x"), ("height", "y")), run)
     radii = _radii(node)
@@ -155,7 +166,7 @@ def _rect(node: etree._Element, run: _Pass) -> None:
 def _circle(node: etree._Element, run: _Pass) -> None:
     state, value = _read(node, "r", "xy")
     if state in ("missing", "invalid") or (state == "ok" and (value is None or value <= 0)):
-        run.remove(node)
+        run.remove(node, _bad(node, (("r", "xy"),)))
         return
     _fix_lengths(node, (("cx", "x"), ("cy", "y")), run)
     parsed = parse_length(node.get("r"))
@@ -169,7 +180,7 @@ def _ellipse(node: etree._Element, run: _Pass) -> None:
         return
     rx, ry, irregular, _ = radii
     if rx <= 0 or ry <= 0:
-        run.remove(node)
+        run.remove(node, _bad(node, (("rx", "x"), ("ry", "y")), negative=False))
         return
     _fix_lengths(node, (("cx", "x"), ("cy", "y")), run)
     if irregular or node.get("rx") is None or node.get("ry") is None:
@@ -181,9 +192,14 @@ def _line(node: etree._Element, run: _Pass) -> None:
     _fix_lengths(node, (("x1", "x"), ("x2", "x"), ("y1", "y"), ("y2", "y")), run)
 
 
+def _placed(node: etree._Element, run: _Pass) -> None:
+    """``image`` and ``use``: font-relative position and size become user units."""
+    _fix_lengths(node, (("x", "x"), ("y", "y"), ("width", "x"), ("height", "y")), run)
+
+
 def _points(node: etree._Element, run: _Pass) -> None:
     if node.get("points") is not None and points_list(node.get("points") or "") is None:
-        run.remove(node)
+        run.remove(node, invalid=True)
 
 
 def _path(node: etree._Element, run: _Pass) -> None:
@@ -221,9 +237,10 @@ def apply_shape_rules(root: etree._Element) -> ShapeStats:
     """Apply the rules to every shape of a document, definitions included."""
     run = _Pass()
     handlers = {tag("rect"): _rect, tag("circle"): _circle, tag("ellipse"): _ellipse, tag("polyline"): _points,
-                tag("polygon"): _points, tag("path"): _path, tag("line"): _line}
+                tag("polygon"): _points, tag("path"): _path, tag("line"): _line,
+                tag("image"): _placed, tag("use"): _placed}
     for node in list(root.iter(*handlers)):
         if node.getparent() is not None:
             handlers[node.tag](node, run)
     _drop_emptied_clips(root, run)
-    return ShapeStats(run.removed, run.truncated, run.rewritten)
+    return ShapeStats(run.removed, run.truncated, run.rewritten, run.invalid)

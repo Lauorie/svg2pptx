@@ -28,6 +28,7 @@ from .geometry import IDENTITY, Matrix, multiply
 from .lengths import fmt_number, to_user_units, viewport_box
 from .path_bbox import path_box
 from .path_data import NUMBER, points_list
+from .transform_3d import lift, mul4, project, translation
 from .transform_css import Box, Invalid, Unresolved, css_transform, individual, length_token, rotation, tokens
 
 logger = logging.getLogger(__name__)
@@ -137,7 +138,8 @@ def reference_box(node: etree._Element, box_name: str) -> Box:
     """The box ``transform-origin`` and percentages refer to."""
     name = box_name.strip().lower() or "view-box"
     if name == "view-box":
-        return viewport_box(node) or (0.0, 0.0, 0.0, 0.0)
+        port = viewport_box(node)  # Chromium: the box starts at the user-space origin, whatever the viewBox's min-x/min-y
+        return (0.0, 0.0, 0.0, 0.0) if port is None else (0.0, 0.0, port[2], port[3])
     shape = _shape_box(node)
     if shape is None or name not in ("fill-box", "content-box", "padding-box", "stroke-box", "border-box", "margin-box"):
         raise Unresolved
@@ -151,10 +153,10 @@ KEYWORDS = {"left": 0.0, "top": 0.0, "center": 50.0, "right": 100.0, "bottom": 1
 
 
 def origin(value: Optional[str], node: etree._Element, box: Box) -> Tuple[float, float]:
-    """The absolute ``transform-origin`` (default ``0 0``); the optional third (z) value does not matter in 2D."""
+    """The absolute ``transform-origin`` (default: the top-left corner of the reference box); the optional third (z) value does not matter in 2D."""
     items = tokens(value) if value else []
     if not items:
-        return (0.0, 0.0)
+        return (box[0], box[1])  # the box's top-left corner: (0, 0) of the user space for the view-box
     if any(item.type == "function" for item in items):
         raise Unresolved
     if len(items) > 3 or (len(items) == 3 and not (items[2].type == "dimension" or items[2].type == "number" and items[2].value == 0)):
@@ -190,7 +192,7 @@ def _resolved_origin(css: Dict[str, str], node: etree._Element, box: Box) -> Tup
             return origin(text, node, box)
         except Invalid:
             continue
-    return (0.0, 0.0)
+    return (box[0], box[1])
 
 
 # --- per element ------------------------------------------------------------------------------
@@ -219,18 +221,27 @@ def plan(node: etree._Element) -> Optional[Plan]:
     if attribute is None and not {"transform", "translate", "rotate", "scale"} & set(css):
         return Plan(IDENTITY, consumed)  # an origin or box with nothing to transform
     box = reference_box(node, css.get("transform-box", ""))
-    matrix = own if own is not None else IDENTITY
+    matrix = lift(own if own is not None else IDENTITY)
     if "transform" in css:
         with contextlib.suppress(Invalid):  # an invalid declaration is dropped: the attribute stays in force
             matrix = css_transform(css["transform"], node, box)
-    matrix = multiply(individual(css, node, box), matrix)
+    matrix = mul4(individual(css, node, box), matrix)
     ox, oy = _resolved_origin(css, node, box)
-    return Plan(multiply(multiply((1.0, 0.0, 0.0, 1.0, ox, oy), matrix), (1.0, 0.0, 0.0, 1.0, -ox, -oy)), consumed)
+    around = mul4(mul4(translation(ox, oy, 0.0), matrix), translation(-ox, -oy, 0.0))
+    return Plan(project(around), consumed)
 
 
-def normalise_transforms(root: etree._Element) -> int:
-    """Rewrite the transform of every element that needs it as one ``matrix(...)`` attribute. Returns elements changed."""
-    changed = 0
+@dataclass(frozen=True)
+class TransformStats:
+    """What ``normalise_transforms`` did."""
+
+    changed: int = 0  # elements whose transform was rewritten (including the ignored attributes)
+    ignored: int = 0  # ``transform`` attributes the SVG grammar rejects, removed as a browser ignores them
+
+
+def normalise_transforms(root: etree._Element) -> TransformStats:
+    """Rewrite the transform of every element that needs it as one ``matrix(...)`` attribute."""
+    changed = ignored = 0
     for node in root.iter():
         try:
             result = plan(node)
@@ -238,6 +249,8 @@ def normalise_transforms(root: etree._Element) -> int:
             continue
         if result is None:
             continue
+        attribute = node.get("transform")
+        ignored += attribute is not None and parse_attribute(attribute) is None
         if result.matrix == IDENTITY:
             node.attrib.pop("transform", None)
         else:
@@ -251,8 +264,8 @@ def normalise_transforms(root: etree._Element) -> int:
         else:
             node.attrib.pop("style", None)
         changed += 1
-    logger.debug("transforms rewritten: %d", changed)
-    return changed
+    logger.debug("transforms rewritten: %d, attributes ignored: %d", changed, ignored)
+    return TransformStats(changed, ignored)
 
 
 def unresolved(root: etree._Element) -> bool:

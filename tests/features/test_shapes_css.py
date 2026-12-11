@@ -173,3 +173,40 @@ def test_line_ends_in_em(convert: Convert) -> None:
     (listing,) = commands(only(root))
     assert corners(listing) == [pytest.approx((10, 0), abs=TOL), pytest.approx((30, 20), abs=TOL)]
     assert draws_something(only(root))
+
+
+# --- image and use ------------------------------------------------------------------------------
+
+def _image(extra: str) -> str:
+    from PIL import Image  # noqa: PLC0415
+
+    from conftest import data_uri  # noqa: PLC0415
+    return f'<image href="{data_uri(Image.new("RGB", (40, 20), (255, 0, 0)))}" {extra}/>'
+
+
+def _picture_frame(root) -> tuple:
+    from conftest import pictures  # noqa: PLC0415
+    (picture,) = pictures(root)
+    return frame_px(picture)
+
+
+def test_image_geometry_from_the_style_attribute(convert: Convert) -> None:
+    _, root = convert(f'{SQUARE}{_image("style=\'x:30px;y:20px;width:80px;height:40px\' preserveAspectRatio=\'none\'")}')
+    assert _picture_frame(root) == pytest.approx((30, 20, 80, 40), abs=0.2)
+
+
+def test_image_geometry_from_a_style_sheet_in_em(convert: Convert) -> None:
+    _, root = convert(f'{SQUARE}{_image("class=\'i\' font-size=\'20px\' preserveAspectRatio=\'none\'")}', defs="<style>.i{x:1em;y:10px;width:4em;height:2em}</style>")
+    assert _picture_frame(root) == pytest.approx((20, 10, 80, 40), abs=0.2)
+
+
+def test_css_auto_on_an_image_is_reported_and_the_image_keeps_its_attributes(convert: Convert) -> None:
+    """Chromium sizes ``width:auto`` from the image's ratio; that needs the bitmap's size here, so it is reported, not applied."""
+    result, root = convert(f'{SQUARE}{_image("x=\'10\' y=\'10\' width=\'100\' height=\'50\' style=\'width:auto\'")}')
+    assert result.stats["unsupported"] == ["shapes.geometry-expression"]
+    assert _picture_frame(root)[2:] == pytest.approx((100, 50), abs=0.2)  # drawn, not deleted
+
+
+def test_use_position_from_css_and_em(convert: Convert) -> None:
+    _, root = convert('<use href="#a" style="x:50px;y:2em" font-size="10px"/>', defs='<rect id="a" width="20" height="10" fill="red"/>')
+    assert frame_px(only(root)) == pytest.approx((50, 20, 20, 10), abs=TOL)

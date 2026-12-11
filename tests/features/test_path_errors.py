@@ -189,3 +189,30 @@ def test_a_truncated_path_is_counted_and_a_good_one_is_not(convert: Convert) -> 
 def test_path_data_written_the_ordinary_way_reaches_svg2ooxml_unchanged(convert: Convert) -> None:
     result, _ = convert(f'{SQUARE}<path d="M10 50 a40 40 0 0 1 80 0 L90 90 Z" stroke="blue" fill="none"/>')
     assert result.stats["geometry_rewritten"] == 0
+
+
+# --- zero-length arcs: only end points equal in float32 are dropped (Chromium) --------------------
+
+def _f32(value: float) -> float:
+    import struct  # noqa: PLC0415
+    return struct.unpack("f", struct.pack("f", value))[0]
+
+
+@pytest.mark.parametrize("x", [10, 100, 1500, 15000])
+@pytest.mark.parametrize("offset", [0.001, 0.0001])
+def test_full_circle_as_one_arc_with_a_tiny_offset_end_point(convert: Convert, x: float, offset: float) -> None:
+    """The ``M x y A r r 0 1 1 x-0.001 y Z`` idiom: Chromium (probes ``chromium_probes.py``) paints the circle unless the two
+    end points are the same float32 (x=15000 with 0.0001 is the one dropped here). The offset must not be judged with an absolute tolerance."""
+    _, root = convert(f'{SQUARE}<g transform="translate({100 - x} -200)"><path d="M{x} 300 A40 40 0 1 1 {x - offset} 300 Z" fill="red"/></g>',
+                      width=200, height=200)
+    painted = [s for s in shapes(root) if frame_px(s)[2] > 6]
+    if _f32(x - offset) == _f32(x):
+        assert painted == []
+    else:
+        (circle,) = painted
+        assert frame_px(circle) == pytest.approx((60, 100, 80, 80), abs=0.3)
+
+
+def test_only_float32_equal_end_points_are_dropped_in_a_relative_arc(convert: Convert) -> None:
+    _, root = convert(f'{SQUARE}<g transform="translate(-1400 -200)"><path d="M1500 300 a40 40 0 1 1 -0.001 0 z" fill="red"/></g>', width=200, height=200)
+    assert len([s for s in shapes(root) if frame_px(s)[2] > 6]) == 1

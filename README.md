@@ -96,7 +96,7 @@ else:
 `images`、`images_cropped`、`images_shrunk`、`image_uses_inlined`、`images_baked`、`images_external_dropped`、`images_unreadable`；
 `css_styled`、`markers_inherited`、`texts_split`、`texts_rotation_tagged`、`script_runs_marked`、`xml_recovered`、`root_rels_added`；
 `line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`；
-几何改写（按浏览器的画法处理形状与路径）：`shapes_removed`（浏览器不会画的形状，如负宽高、零尺寸、`points` 含坏记号，转换前已删掉）、`paths_truncated`（路径数据中途出错，只画到出错前，与浏览器一致；这是输入有问题的信号，想提示用户时看这个键）、`geometry_rewritten`、`rects_as_paths`（非等比缩放下的圆角矩形改写为带椭圆弧的路径）、`transforms_rewritten`（CSS `transform` / `transform-origin` 等折算成一个矩阵）。
+几何改写（按浏览器的画法处理形状与路径）：`shapes_removed`（浏览器不会画的形状，如负宽高、零尺寸、`points` 含坏记号，转换前已删掉）、`paths_truncated`（路径数据中途出错，只画到出错前，与浏览器一致；这是输入有问题的信号，想提示用户时看这个键）、`geometry_rewritten`、`rects_as_paths`（非等比缩放下的圆角矩形改写为带椭圆弧的路径）、`transforms_rewritten`（CSS `transform` / `transform-origin` 等折算成一个矩阵）、`transforms_ignored`（写法无效而被忽略的 `transform` 属性）、`shapes_invalid`（`shapes_removed` 中因值无效而删的部分，不含合法的零尺寸）、`unsupported_check_errors`（出错的不支持特性检测器个数；检测器报错不会让转换失败，但对应特性可能漏报）。
 
 `error_code`（`svgpptx.ErrorCode`）：
 
@@ -117,6 +117,7 @@ else:
 | `xml_recovered` | SVG 不是合法 XML，按容错规则解析的；结果通常是完整的，但建议核对 |
 | `external_images_dropped` | 有按路径 / URL 引用（非内嵌）的图片被去掉，画面会缺图 |
 | `unreadable_bitmaps` | 有内嵌位图的数据已损坏或被截断，无法解码；这些位图一律被去掉（不画黑块、不画占位），其余内容照常转换。统计里 `images_unreadable` 是被去掉的张数；后端应提示用户这张图缺图 |
+| `invalid_geometry` | 输入里有**无效**的几何值，画面有一部分被丢掉或没有按写的变换：路径数据中途出错（只画到出错前，`paths_truncated`）、形状因值无效被删（负宽高 / 负半径、`points` 或宽高里有坏记号，`shapes_invalid`）、`transform` 属性写法不合 SVG 语法而被忽略（如 `rotate(30deg)`，浏览器同样按没写处理，`transforms_ignored`）。合法的零尺寸、缺省宽高、零长度弧不触发（它们本来就不画，是正常的 SVG） |
 
 ### 6. 输入要求
 

@@ -13,6 +13,7 @@ letter, and a number after ``Z`` is an error.
 from __future__ import annotations
 
 import re
+import struct
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
@@ -146,8 +147,16 @@ def _end_point(segment: Segment, current: Tuple[float, float]) -> Tuple[float, f
     return ox + a[-2], oy + a[-1]
 
 
+def _float32(value: float) -> float:
+    """A coordinate as the browser stores it (single precision); huge values stay as they are."""
+    try:
+        return float(struct.unpack("f", struct.pack("f", value))[0])
+    except OverflowError:
+        return value
+
+
 def drop_zero_length_arcs(segments: Tuple[Segment, ...]) -> Tuple[Tuple[Segment, ...], int]:
-    """Leave out every arc whose end point is its start point (SVG 1.1 F.6.2). Returns the segments and how many went."""
+    """Leave out every arc whose end point is its start point (SVG 1.1 F.6.2), compared in single precision as Chromium does. Returns the segments and how many went."""
     kept: List[Segment] = []
     current, start = (0.0, 0.0), (0.0, 0.0)
     dropped = 0
@@ -159,8 +168,7 @@ def drop_zero_length_arcs(segments: Tuple[Segment, ...]) -> Tuple[Tuple[Segment,
             current = start = _end_point(segment, current) if segment.cmd == "m" else (segment.args[0], segment.args[1])
         else:
             end = _end_point(segment, current)
-            scale = max(1.0, abs(end[0]), abs(end[1]))
-            if kind == "A" and abs(end[0] - current[0]) <= 1e-6 * scale and abs(end[1] - current[1]) <= 1e-6 * scale:
+            if kind == "A" and _float32(end[0]) == _float32(current[0]) and _float32(end[1]) == _float32(current[1]):
                 dropped += 1
                 continue
             current = end
