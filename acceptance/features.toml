@@ -1110,11 +1110,14 @@ tests = [
   "tests/features/test_bitmaps_corrupt.py::test_valid_bitmap_in_any_data_uri_form_is_drawn",
   "tests/features/test_bitmaps_corrupt.py::test_corrupt_bitmap_in_any_data_uri_form_is_dropped",
   "tests/features/test_bitmaps_corrupt.py::test_bitmap_over_pillows_pixel_limit_is_dropped_not_a_failure",
-  "tests/features/test_bitmaps_corrupt.py::test_bitmap_between_the_warning_and_the_error_limit_is_dropped_without_a_leaking_warning",
+  "tests/features/test_bitmaps_corrupt.py::test_bitmap_in_pillows_warning_band_is_drawn",
+  "tests/features/test_bitmaps_corrupt.py::test_no_decompression_bomb_warning_escapes_in_the_warning_band",
+  "tests/features/test_bitmaps_corrupt.py::test_valid_bitmap_with_percent_encoded_base64_is_drawn",
+  "tests/features/test_bitmaps_corrupt.py::test_corrupt_bitmap_with_percent_encoded_base64_is_dropped",
   "tests/features/test_bitmaps_corrupt.py::test_svg_picture_in_a_data_uri_is_left_alone",
   "tests/test_bitmaps.py::test_unreadable_embedded_bitmap_is_reported_as_a_warning",
 ]
-note = "Embedded data that does not decode (truncated, not an image, bad base64, wrong MIME, over Pillow's pixel limit), in any data: URI spelling (blanks, parameters, case, percent-encoded, whitespace in the payload): dropped, nothing drawn, UNREADABLE_BITMAPS warning and images_unreadable count, rest of the drawing kept; decodable ones in those spellings are drawn; image/svg+xml data URIs are left alone."
+note = "Embedded data that does not decode (truncated, not an image, bad base64, wrong MIME, over Pillow's hard pixel limit), in any data: URI spelling (blanks, parameters, case, percent-encoded, percent-encoded base64, whitespace in the payload): dropped, nothing drawn, UNREADABLE_BITMAPS warning and images_unreadable count, rest of the drawing kept; decodable ones in those spellings are drawn, including bitmaps in Pillow's warning band (decoded as usual, warning suppressed); image/svg+xml data URIs are left alone."
 
 # ======== structure: 结构 ========
 

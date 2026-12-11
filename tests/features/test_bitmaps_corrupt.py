@@ -6,16 +6,14 @@ import io
 import random
 import struct
 import urllib.parse
-import warnings
 import zlib
 from pathlib import Path
 from typing import Callable, Tuple
 
 import pytest
 from PIL import Image
-from PIL.Image import DecompressionBombWarning
 
-from conftest import EMU, Converted, data_uri, frame, media, pictures, shapes
+from conftest import EMU, Converted, data_uri, frame, media, pictures, shapes, svg_document
 from svgpptx import ConversionWarning
 
 VALID_FRAME = (20 * EMU, 30 * EMU, 80 * EMU, 60 * EMU)    # the valid picture: x=20 y=30 80x60
@@ -181,14 +179,68 @@ def test_bitmap_over_pillows_pixel_limit_is_dropped_not_a_failure(run) -> None:
     _assert_dropped(result, target, root, 1)
 
 
-def test_bitmap_between_the_warning_and_the_error_limit_is_dropped_without_a_leaking_warning(run, monkeypatch) -> None:
-    """Pillow only warns between MAX_IMAGE_PIXELS and twice that; the bitmap is still too big and the warning stays inside."""
-    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1500)  # the 60x40 bitmap has 2400 pixels
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DecompressionBombWarning)
-        result, target, root = run(f'<image href="{_uri(_noise_png())}" x="120" y="30" width="60" height="40"/>')
-    assert ConversionWarning.UNREADABLE_BITMAPS in result.warnings
-    assert result.stats["images_unreadable"] == 2  # the valid 80x60 picture of the fixture (4800 pixels) is over the lowered limit too
+# pytest discards filters set at import while collecting, so the library's own filter is not what hides the warning here.
+@pytest.mark.filterwarnings("ignore::PIL.Image.DecompressionBombWarning")
+def test_bitmap_in_pillows_warning_band_is_drawn(run, monkeypatch) -> None:
+    """Pillow only warns between MAX_IMAGE_PIXELS and twice that; such a bitmap decodes and is drawn as usual."""
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 2500)  # the fixture's 80x60 picture has 4800 pixels: in the band
+    result, target, root = run("")
+    assert ConversionWarning.UNREADABLE_BITMAPS not in result.warnings
+    assert result.stats["images_unreadable"] == 0
+    assert [frame(picture) for picture in pictures(root)] == [VALID_FRAME]
+    assert [medium.size for medium in media(target)] == [(80, 60)]
+
+
+LEAK_PROBE = """
+import warnings
+from pathlib import Path
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = 2500
+    from svgpptx import Converter
+    result = Converter().convert_text(open({svg!r}).read(), Path({out!r}))
+print(result.ok, sum(issubclass(w.category, Image.DecompressionBombWarning) for w in caught))
+"""
+
+
+def test_no_decompression_bomb_warning_escapes_in_the_warning_band(tmp_path: Path) -> None:
+    """Checked in a fresh interpreter, so the import-time filter counts (pytest drops filters set while collecting)."""
+    import subprocess
+    import sys
+
+    svg = tmp_path / "in.svg"
+    svg.write_text(svg_document(f'<image href="{data_uri(Image.new("RGB", (80, 60), "red"))}" x="20" y="30" width="80" height="60"/>'))
+    probe = LEAK_PROBE.format(svg=str(svg), out=str(tmp_path / "out.pptx"))
+    done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
+    assert done.stdout.split() == ["True", "0"], done.stderr[-600:]
+
+
+def _small_png() -> bytes:
+    png = io.BytesIO()
+    Image.new("RGB", (5, 5), (10, 20, 30)).save(png, "PNG")
+    return png.getvalue()
+
+
+def test_valid_bitmap_with_percent_encoded_base64_is_drawn(run) -> None:
+    """``=`` written as ``%3D`` is legal (percent-decode, then base64); a literal ``+`` stays a plus."""
+    raw = _small_png()
+    raw += b"\0" * (-len(raw) % 3) + b"\xfb\xef\xbe" + b"\0"  # trailing bytes after IEND: the text has "++++" and "=="
+    text = base64.b64encode(raw).decode("ascii")
+    assert "+" in text
+    href = "data:image/png;base64," + urllib.parse.quote(text, safe="+/")
+    assert "%3D" in href
+    result, target, root = run(f'<image href="{href}" x="120" y="30" width="60" height="40"/>')
+    assert result.stats["images_unreadable"] == 0
+    assert sorted(frame(picture) for picture in pictures(root)) == sorted([VALID_FRAME, (130 * EMU, 30 * EMU, 40 * EMU, 40 * EMU)])  # 5x5 fitted into 60x40
+    assert sorted(medium.size for medium in media(target)) == [(5, 5), (80, 60)]
+
+
+def test_corrupt_bitmap_with_percent_encoded_base64_is_dropped(run) -> None:
+    href = "data:image/png;base64," + urllib.parse.quote(base64.b64encode(_truncated_png()).decode("ascii"), safe="")
+    assert "%2B" in href or "%2F" in href or "%3D" in href
+    result, target, root = run(f'<image href="{href}" x="120" y="30" width="60" height="40"/>')
+    _assert_dropped(result, target, root, 1)
 
 
 @pytest.mark.parametrize("canonical", [True, False])

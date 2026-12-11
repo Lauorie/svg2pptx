@@ -27,7 +27,7 @@ import re
 import warnings
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
-from urllib.parse import unquote_to_bytes
+from urllib.parse import unquote, unquote_to_bytes
 
 from lxml import etree
 from PIL import Image, UnidentifiedImageError
@@ -37,6 +37,10 @@ from .geometry import (XLINK_HREF, Box, ancestors_matrix, apply, box, element_ma
                           is_axis_aligned, length, linear_scale, multiply, remove_element, tag)
 
 logger = logging.getLogger(__name__)
+
+# Pillow warns (and still decodes) between MAX_IMAGE_PIXELS and twice that; only above that it refuses. Set once at
+# import: no per-call change of the process-global filters, so conversions in threads cannot interfere.
+warnings.filterwarnings("ignore", category=DecompressionBombWarning)
 
 DATA_URI = re.compile(r"^data:(?P<mime>image/[a-zA-Z0-9.+-]+);base64,(?P<payload>.*)$", re.DOTALL)
 CLIP_REFERENCE = re.compile(r"^\s*url\(\s*['\"]?#([^)'\"]+)['\"]?\s*\)\s*$")
@@ -99,7 +103,8 @@ def _decode_data_uri(reference: str) -> Tuple[str, bytes]:
     head, _comma, payload = reference.strip()[5:].partition(",")
     parts = [part.strip().lower() for part in head.split(";")]
     if parts[-1] == "base64":
-        return parts[0], base64.b64decode(re.sub(r"\s+", "", payload), validate=True)
+        text = re.sub(r"\s+", "", payload)
+        return parts[0], base64.b64decode(unquote(text) if "%" in text else text, validate=True)  # "%3D" is a legal "="
     return parts[0], unquote_to_bytes(payload)
 
 
@@ -114,12 +119,10 @@ def _load(node: etree._Element) -> Optional[_Embedded]:
         return None
     try:
         mime, raw = _decode_data_uri(reference)
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", DecompressionBombWarning)  # too big is as unusable as over the hard limit
-            image = Image.open(io.BytesIO(raw))
-            image.load()
+        image = Image.open(io.BytesIO(raw))
+        image.load()
     except (binascii.Error, ValueError, UnidentifiedImageError, OSError, SyntaxError, EOFError,
-            DecompressionBombError, DecompressionBombWarning) as error:
+            DecompressionBombError) as error:
         logger.warning("embedded bitmap not readable, dropped: %r", error)
         return None
     if not mime.startswith("image/"):
