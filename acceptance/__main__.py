@@ -32,6 +32,8 @@ def _git(*arguments: str) -> str:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run the command line; returns the process exit status."""
+    from .memory_guard import require_memory_cap
+    require_memory_cap("python -m acceptance")
     parser = argparse.ArgumentParser(prog="python -m acceptance", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="run every check over a corpus and write the report")

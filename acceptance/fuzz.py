@@ -192,6 +192,8 @@ def summarise(slots: Sequence[Dict[str, Any]], cases: int, seed: int, out: Path)
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     """Command line; see the module docstring."""
+    from .memory_guard import require_memory_cap
+    require_memory_cap("python -m acceptance.fuzz")
     parser = argparse.ArgumentParser(prog="python -m acceptance.fuzz")
     parser.add_argument("--corpus", type=Path, nargs="+", required=True)
     parser.add_argument("--cases", type=int, default=20000)
