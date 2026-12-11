@@ -21,11 +21,16 @@ from typing import Optional, Tuple
 import tinycss2
 from lxml import etree
 
+from . import css_geometry, transforms
+
 logger = logging.getLogger(__name__)
 
 Detector = Callable[[etree._Element], bool]
 
-DETECTORS: Mapping[str, Detector] = MappingProxyType({})
+DETECTORS: Mapping[str, Detector] = MappingProxyType({
+    "shapes.geometry-expression": css_geometry.unresolved,
+    "transform.css-unresolved": transforms.unresolved,
+})
 
 
 def find_unsupported(root: etree._Element) -> Tuple[str, ...]:

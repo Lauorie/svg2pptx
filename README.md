@@ -95,7 +95,8 @@ else:
 `stats` 里的键：`svg_bytes`、`prepared_bytes`、`pptx_bytes`；`shapes`、`pictures`、`text_shapes`（产物里的形状 / 图片 / 文本框数量）；
 `images`、`images_cropped`、`images_shrunk`、`image_uses_inlined`、`images_baked`、`images_external_dropped`、`images_unreadable`；
 `css_styled`、`markers_inherited`、`texts_split`、`texts_rotation_tagged`、`script_runs_marked`、`xml_recovered`、`root_rels_added`；
-`line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`。
+`line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`；
+几何改写（按浏览器的画法处理形状与路径）：`shapes_removed`（浏览器不会画的形状，如负宽高、零尺寸、`points` 含坏记号，转换前已删掉）、`paths_truncated`（路径数据中途出错，只画到出错前，与浏览器一致；这是输入有问题的信号，想提示用户时看这个键）、`geometry_rewritten`、`rects_as_paths`（非等比缩放下的圆角矩形改写为带椭圆弧的路径）、`transforms_rewritten`（CSS `transform` / `transform-origin` 等折算成一个矩阵）。
 
 `error_code`（`svgpptx.ErrorCode`）：
 

@@ -15,9 +15,13 @@ from lxml import etree
 
 from .bitmaps import BitmapConfig, BitmapStats, rewrite_bitmaps
 from .css import inline_css, normalise_font_weights
+from .css_geometry import apply_css_geometry
 from .lenient import parse_svg
 from .markers import inherit_markers, tag_marked_lines
+from .rounded_rects import rounded_rects_to_paths
+from .shape_rules import apply_shape_rules
 from .text import mark_script_runs, normalise_whitespace, split_stacked_texts, tag_rotated_texts
+from .transforms import normalise_transforms
 from .tspans import flatten_tspans, inherit_text_anchor
 from .unsupported import find_unsupported, merge
 
@@ -38,6 +42,11 @@ class PrepareStats:
     bytes_after: int
     xml_recovered: bool
     unsupported: Tuple[str, ...] = ()  # ids of the features the converter cannot draw (``unsupported.DETECTORS``)
+    shapes_removed: int = 0       # shapes (and what an emptied clip path clips) that a browser does not draw, taken out
+    paths_truncated: int = 0      # paths with an error in their data, cut before it as a browser draws them
+    geometry_rewritten: int = 0   # geometry attributes written (CSS geometry properties, units, radii, path data)
+    rects_as_paths: int = 0       # rounded rects under a non-uniform transform, written as paths (elliptical corners)
+    transforms_rewritten: int = 0  # elements whose transform became one matrix (CSS transform, origin, invalid attribute)
 
 
 def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
@@ -60,6 +69,10 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     unsupported = merge(as_written, find_unsupported(root))  # again: properties set only by style sheets are attributes now
     if unsupported:
         logger.warning("unsupported SVG features: %s", ", ".join(unsupported))
+    geometry = apply_css_geometry(root)  # CSS geometry properties become attributes, before the shape rules read them
+    shapes = apply_shape_rules(root)
+    transforms = normalise_transforms(root)
+    elliptical = rounded_rects_to_paths(root)  # needs the final transforms
     styled += normalise_font_weights(root)
     styled += normalise_whitespace(root)
     styled += inherit_text_anchor(root)
@@ -71,8 +84,10 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     styled += flatten_tspans(root)  # after splitting: the lines' inline tspans become flat runs
     scripts = mark_script_runs(root)  # before tagging: a shifted tspan would break the text into several boxes
     rotated = tag_rotated_texts(root)  # after splitting, so every line carries its own anchor
-    if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered):
+    if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
+            or shapes.removed or transforms or elliptical):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported)
     text = etree.tostring(root, encoding="unicode")
     return text, PrepareStats(bitmaps, styled, markers, split, rotated, scripts, before, len(text.encode("utf-8")), recovered,
-                              unsupported)
+                              unsupported, shapes.removed, shapes.truncated, shapes.rewritten + geometry,
+                              rects_as_paths=elliptical, transforms_rewritten=transforms)

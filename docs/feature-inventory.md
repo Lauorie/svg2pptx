@@ -330,6 +330,7 @@ still exercise it). Counts are occurrences in the whole corpus.
 | `shapes.polygon` | yes | `polygon` ×592 | attr `points` ×633 |
 | `shapes.degenerate` | none | — | — |
 | `shapes.geometry-properties` | yes | css `rx` ×4, css `ry` ×1 | — |
+| `shapes.geometry-expression` | none | — | — |
 
 ### path — 路径命令
 
@@ -362,6 +363,7 @@ still exercise it). Counts are occurrences in the whole corpus.
 | `transform.list` | yes | attr `transform` ×799 | — |
 | `transform.css-transform` | none | — | — |
 | `transform.origin` | none | — | — |
+| `transform.css-unresolved` | none | — | — |
 
 ### stroke — 描边
 

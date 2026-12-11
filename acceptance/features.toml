@@ -131,9 +131,10 @@ tests = [
   "tests/features/test_shapes.py::test_rect_lengths_in_absolute_units",
   "tests/features/test_shapes.py::test_rect_percentages_refer_to_the_viewport",
   "tests/features/test_shapes.py::test_rect_number_spellings",
+  "tests/features/test_shapes_css.py::test_em_follows_the_font_size",
+  "tests/features/test_geometry_contexts.py::test_em_under_a_scaled_group",
 ]
-note = "rect x, y, width, height. A rect is prst=rect with off/ext = x,y,w,h (9525 EMU/px), no rot/flip; defaults x=y=0; px/pt/mm/cm/in and % of the viewport verified. A rect covering the whole canvas becomes the slide background instead of a shape. Known unit defect outside this claim: em ignores font-size (see tests/defects/test_shapes_pending.py)."
-
+note = "rect x, y, width, height. A rect is prst=rect with off/ext = x,y,w,h (9525 EMU/px), no rot/flip; defaults x=y=0; px/pt/mm/cm/in and % of the viewport verified; em/rem follow the element's font-size (inherited, 16 px by default as in a browser; svg2ooxml's fixed 12 px is bypassed by resolving them to px). A rect covering the whole canvas becomes the slide background instead of a shape. Zero, negative or missing sizes: see shapes.degenerate."
 [[feature]]
 id = "shapes.rect-rounded"
 group = "shapes"
@@ -143,9 +144,12 @@ tests = [
   "tests/features/test_shapes.py::test_radius_beyond_half_the_side_is_clamped_to_a_pill",
   "tests/features/test_shapes.py::test_unequal_corner_radii_become_bezier_corners_within_bound",
   "tests/features/test_shapes.py::test_rounded_rect_edges_start_where_the_corners_end",
+  "tests/features/test_shapes_degenerate.py::test_negative_corner_radius_is_auto",
+  "tests/features/test_shapes_degenerate.py::test_zero_corner_radii_give_a_plain_rect",
+  "tests/features/test_shapes_degenerate.py::test_one_zero_corner_radius_disables_rounding",
+  "tests/features/test_shapes_css.py::test_rounded_corners_in_em_and_percent",
 ]
-note = "Equal radii (also rx only or ry only, the other copies it, and clamping on a square) become prst=roundRect with adj = r/min(w,h)*100000 (exact). Unequal radii (also after clamping to w/2, h/2) become a custGeom of 4 lines + 4 cubic Béziers on the same frame; sampled outline stays within 0.02 px of the true rounded rectangle (Bézier quarter-ellipse error ~3e-4 of the radius). ry=0 with rx>0 is wrong: see shapes.degenerate."
-
+note = "Equal radii (also rx only or ry only, the other copies it, and clamping on a square) become prst=roundRect with adj = r/min(w,h)*100000 (exact). Unequal radii (also after clamping to w/2, h/2) become a custGeom of 4 lines + 4 cubic Béziers on the same frame; sampled outline stays within 0.02 px of the true rounded rectangle (Bézier quarter-ellipse error ~3e-4 of the radius). A zero radius (rx=10 ry=0, or an invalid one such as the attribute word auto, which Chromium reads as 0) gives square corners; a negative radius is auto; em/rem and % radii are resolved to px (rx % of the viewport width, ry % of its height). Under a non-uniform scale the corners become ellipse arcs: see transform.scale."
 [[feature]]
 id = "shapes.circle"
 group = "shapes"
@@ -155,16 +159,21 @@ tests = [
   "tests/features/test_shapes.py::test_circle_without_centre_is_centred_on_the_origin",
   "tests/features/test_shapes.py::test_circle_lengths_in_absolute_units",
   "tests/features/test_shapes.py::test_circle_centre_percentages_refer_to_the_viewport",
+  "tests/features/test_shapes_css.py::test_circle_radius_percentage_uses_the_normalised_diagonal",
+  "tests/features/test_shapes_css.py::test_circle_radius_in_em_and_centre_in_em",
 ]
-note = "circle cx, cy, r. prst=ellipse on the frame (cx-r, cy-r, 2r, 2r), no rot/flip; defaults cx=cy=0; absolute units and % centre verified. Known defect outside this claim: a % radius uses the viewport width, not the normalised diagonal (tests/defects/test_shapes_pending.py)."
-
+note = "circle cx, cy, r. prst=ellipse on the frame (cx-r, cy-r, 2r, 2r), no rot/flip; defaults cx=cy=0; absolute units and % centre verified; r in em follows the font size and a % radius is a share of the viewport's normalised diagonal sqrt((w^2+h^2)/2), as in a browser. Zero/negative/missing r is not rendered: see shapes.degenerate."
 [[feature]]
 id = "shapes.ellipse"
 group = "shapes"
-status = "pending"
-tests = []
-note = "Defect: SVG 2 auto radius not implemented (rx only / ry only / auto gives a flat 1 EMU line instead of a circle). rx and ry both given work (prst=ellipse on the bounding box); tests in tests/defects/test_shapes_pending.py."
-
+status = "supported"
+tests = [
+  "tests/features/test_shapes_degenerate.py::test_ellipse_is_a_preset_ellipse_on_its_bounding_box",
+  "tests/features/test_shapes_degenerate.py::test_ellipse_with_one_usable_radius_is_a_circle",
+  "tests/features/test_shapes_degenerate.py::test_ellipse_without_two_positive_radii_draws_nothing",
+  "tests/features/test_shapes_degenerate.py::test_ellipse_radii_in_em_and_percent_use_font_and_viewport",
+]
+note = "ellipse cx, cy, rx, ry: prst=ellipse on the bounding box. SVG 2 auto radius: a missing or negative radius takes the other one (rx=40 alone is a circle r=40, rx=-3 ry=10 is r=10); both missing, a zero radius, or an invalid value draws nothing. Chromium differs from SVG 2 for the word auto written as an ATTRIBUTE (rx=\"40\" ry=\"auto\"): it is invalid and the ellipse is not drawn, which we follow; style=\"ry:auto\" is auto (see shapes.geometry-properties). rx % of the viewport width, ry % of its height, em of the font size."
 [[feature]]
 id = "shapes.line"
 group = "shapes"
@@ -174,9 +183,9 @@ tests = [
   "tests/features/test_shapes.py::test_line_defaults_start_at_the_origin",
   "tests/features/test_shapes.py::test_line_lengths_in_units",
   "tests/features/test_shapes.py::test_line_without_a_stroke_draws_nothing_visible",
+  "tests/features/test_shapes_css.py::test_line_ends_in_em",
 ]
 note = "line x1,y1,x2,y2. A custGeom path moveTo(x1,y1) lnTo(x2,y2) in the bounding-box frame (a flat line has a 1 EMU extent), every direction; stroke width/colour carried to a:ln; no stroke gives a:ln noFill; defaults 0; mm/pt/% verified."
-
 [[feature]]
 id = "shapes.polyline"
 group = "shapes"
@@ -186,9 +195,11 @@ tests = [
   "tests/features/test_shapes.py::test_polyline_with_a_fill_stays_open",
   "tests/features/test_shapes.py::test_polyline_of_two_points_is_a_line",
   "tests/features/test_shapes.py::test_point_lists_use_the_compact_number_syntax",
+  "tests/features/test_shapes_degenerate.py::test_trailing_odd_coordinate_is_dropped",
+  "tests/features/test_shapes_degenerate.py::test_a_bad_token_in_points_draws_nothing",
+  "tests/features/test_shapes_degenerate.py::test_points_with_a_trailing_comma_are_fine",
 ]
-note = "polyline points (open). custGeom moveTo + lnTo per point, no close even with a fill; comma/space/newline separators and compact numbers (10-20 60.5.5 1e1,30); two points give one segment."
-
+note = "polyline points (open). custGeom moveTo + lnTo per point, no close even with a fill; comma/space/newline separators and compact numbers (10-20 60.5.5 1e1,30); two points give one segment; an odd trailing coordinate is ignored. Any bad token (a word, a unit, a doubled or leading comma, a bare e) makes Chromium draw nothing, which we follow (SVG 2 would draw up to the error)."
 [[feature]]
 id = "shapes.polygon"
 group = "shapes"
@@ -198,23 +209,67 @@ tests = [
   "tests/features/test_shapes.py::test_point_lists_use_the_compact_number_syntax",
   "tests/features/test_shapes.py::test_polygon_of_two_points_is_a_closed_line",
   "tests/features/test_shapes.py::test_polygon_with_many_points_keeps_every_vertex",
+  "tests/features/test_shapes_degenerate.py::test_trailing_odd_coordinate_is_dropped",
+  "tests/features/test_shapes_degenerate.py::test_a_bad_token_in_points_draws_nothing",
 ]
-note = "polygon points (closed). custGeom moveTo + lnTo per point then a:close (an extra lnTo back to the start point may precede it, same outline); separators, compact numbers, two points and a 12-gon verified."
-
+note = "polygon points (closed). custGeom moveTo + lnTo per point then a:close (an extra lnTo back to the start point may precede it, same outline); separators, compact numbers, two points and a 12-gon verified; a bad token in the list draws nothing (as Chromium)."
 [[feature]]
 id = "shapes.degenerate"
 group = "shapes"
-status = "pending"
-tests = []
-note = "Defects: negative rect width/height is drawn (abs value, moved) instead of nothing; zero-sized rect/ellipse/circle with a stroke draws the stroked edge; rx>0 with ry=0 still rounds. Zero-size fill-only shapes, odd trailing coordinate, negative rx work; a bad token in points does not stop the list. Tests in tests/defects/test_shapes_pending.py."
-
+status = "supported"
+tests = [
+  "tests/features/test_shapes_degenerate.py::test_zero_sized_shapes_without_a_stroke_cover_no_area",
+  "tests/features/test_shapes_degenerate.py::test_zero_sized_shapes_with_a_stroke_draw_nothing",
+  "tests/features/test_shapes_degenerate.py::test_negative_rect_size_draws_nothing",
+  "tests/features/test_shapes_degenerate.py::test_negative_radius_draws_nothing",
+  "tests/features/test_shapes_degenerate.py::test_a_removed_shape_leaves_its_neighbours_and_is_counted",
+  "tests/features/test_shapes_degenerate.py::test_negative_corner_radius_is_auto",
+  "tests/features/test_shapes_degenerate.py::test_zero_corner_radii_give_a_plain_rect",
+  "tests/features/test_shapes_degenerate.py::test_one_zero_corner_radius_disables_rounding",
+  "tests/features/test_shapes_degenerate.py::test_trailing_odd_coordinate_is_dropped",
+  "tests/features/test_shapes_degenerate.py::test_a_bad_token_in_points_draws_nothing",
+  "tests/features/test_geometry_contexts.py::test_a_definition_that_is_not_rendered_is_not_rendered_through_use",
+  "tests/features/test_geometry_contexts.py::test_a_clip_path_left_without_geometry_clips_everything",
+  "tests/features/test_geometry_contexts.py::test_a_clip_path_keeps_working_when_only_one_child_is_removed",
+  "tests/features/test_geometry_contexts.py::test_a_removed_shape_inside_a_transformed_group_leaves_the_group_intact",
+]
+note = "Shapes a browser does not draw are removed from the SVG before conversion (SVG 1.1 section 9.2: a negative width/height/r is an error, a zero one disables rendering; a missing or invalid width/height/r counts as zero; stroke included). Verified in Chromium and for definitions reached through use, clip paths (a clip path left without geometry hides the element it clips, which svg2ooxml would otherwise ignore) and group transforms. A removed shape is counted in stats shapes_removed. Zero-size fill-only shapes, odd trailing coordinates and negative rx work; rx>0 with ry=0 gives square corners; a bad token in points draws nothing."
 [[feature]]
 id = "shapes.geometry-properties"
 group = "shapes"
-status = "pending"
-tests = []
-note = "Defect: x, y, width, height, cx, cy, r, rx, ry, d given through style or a style sheet are ignored (a rect with style width/height collapses to a 1 EMU shape at the origin), with no warning. Tests in tests/defects/test_shapes_pending.py."
+status = "supported"
+tests = [
+  "tests/features/test_shapes_css.py::test_rect_geometry_from_the_style_attribute",
+  "tests/features/test_shapes_css.py::test_circle_geometry_from_a_style_sheet",
+  "tests/features/test_shapes_css.py::test_ellipse_geometry_from_the_style_attribute",
+  "tests/features/test_shapes_css.py::test_rounded_corners_from_a_style_sheet",
+  "tests/features/test_shapes_css.py::test_style_width_overrides_the_attribute",
+  "tests/features/test_shapes_css.py::test_the_style_attribute_outranks_a_style_sheet",
+  "tests/features/test_shapes_css.py::test_a_bare_number_is_a_length_in_px",
+  "tests/features/test_shapes_css.py::test_the_path_data_property",
+  "tests/features/test_shapes_css.py::test_the_path_data_property_outranks_the_attribute",
+  "tests/features/test_shapes_css.py::test_path_data_none_draws_nothing",
+  "tests/features/test_shapes_css.py::test_an_invalid_path_data_declaration_is_dropped",
+  "tests/features/test_shapes_css.py::test_an_invalid_declaration_is_dropped",
+  "tests/features/test_shapes_css.py::test_a_negative_radius_in_css_is_dropped",
+  "tests/features/test_shapes_css.py::test_a_property_the_element_does_not_have_is_ignored",
+  "tests/features/test_shapes_css.py::test_css_auto_width_is_a_zero_size_and_css_auto_radius_follows_the_other",
+  "tests/features/test_shapes_css.py::test_css_geometry_in_a_group_with_a_transform",
+  "tests/features/test_shapes_css.py::test_css_geometry_inside_defs_and_use",
+  "tests/features/test_geometry_contexts.py::test_css_geometry_and_em_in_a_used_definition",
+  "tests/features/test_geometry_contexts.py::test_geometry_rules_apply_inside_a_clip_path",
+]
+note = "x, y, width, height, cx, cy, r, rx, ry and d given through the style attribute or a style sheet outrank the attribute of the same name and are written back as attributes (the properties each element has: rect x/y/width/height/rx/ry, circle cx/cy/r, ellipse cx/cy/rx/ry, path d, image x/y/width/height, use x/y). As in Chromium: invalid declarations (negative width/r/rx/ry, garbage, a path() whose data has an error, the evenodd form) are dropped and the attribute stays; a bare number is px; auto for rx/ry is the other radius, for width/height zero (nothing drawn); d:none draws nothing. Values svg2ooxml cannot be given (calc(), var(), ex, viewport units, CSS-wide keywords) are reported: row shapes.geometry-expression."
 
+[[feature]]
+id = "shapes.geometry-expression"
+group = "shapes"
+status = "unsupported"
+tests = [
+  "tests/features/test_unresolved_css.py::test_geometry_expressions_are_reported",
+  "tests/features/test_unresolved_css.py::test_resolvable_properties_are_not_reported",
+]
+note = "A geometry property in CSS whose value needs the browser to compute it (calc(), var(), min()/max()/clamp(), ex/ch/vw/vh units, inherit/initial/unset) cannot be written as an attribute: the document is reported with UNSUPPORTED_FEATURE and the property is left unapplied, the rest is converted."
 # ======== path: 路径命令 ========
 
 [[feature]]
@@ -320,9 +375,13 @@ tests = [
   "tests/features/test_path_arc.py::test_repeated_arcs_after_one_command_letter",
   "tests/features/test_path_arc.py::test_arc_between_lines_keeps_the_line_vertices",
   "tests/features/test_path_arc.py::test_large_arc_error_stays_relative_to_the_radius",
+  "tests/features/test_path_errors.py::test_arc_with_equal_end_points_alone_draws_nothing",
+  "tests/features/test_path_errors.py::test_zero_length_arc_in_a_second_subpath_leaves_the_first_alone",
+  "tests/features/test_path_errors.py::test_zero_length_arc_between_lines_is_left_out",
+  "tests/features/test_path_errors.py::test_zero_length_arc_after_closepath_compares_with_the_subpath_start",
+  "tests/features/test_path_errors.py::test_arc_ending_elsewhere_is_kept",
 ]
-note = "A/a drawn as 1-3 cubic Béziers (quarter-ellipse segments): sampled outline within 0.03 px of the exact SVG 1.1 F.6 arc for r<=60 (about 3e-4 of the radius); all four flag combinations, x-axis rotation, relative and repeated arcs, radii too small scaled up, negative radii by absolute value, zero radius is a straight line. Known defect outside the note: an arc whose end point equals its start is drawn instead of omitted (tests/defects/test_path_pending.py); arc flags without separators are under path.number-syntax."
-
+note = "A/a drawn as 1-3 cubic Béziers (quarter-ellipse segments): sampled outline within 0.03 px of the exact SVG 1.1 F.6 arc for r<=60 (about 3e-4 of the radius); all four flag combinations, x-axis rotation, relative and repeated arcs, radii too small scaled up, negative radii by absolute value, zero radius is a straight line. A zero-length arc (end point equal to the start point, to float precision) is omitted (SVG 1.1 F.6.2; Chromium also omits it), also relative, after Z and between lines. Difference: with a round or square cap Chromium paints a dot for a path that is nothing but a zero-length arc; we draw nothing. Arc flags without separators: see path.number-syntax."
 [[feature]]
 id = "path.closepath"
 group = "path"
@@ -352,17 +411,34 @@ note = "Several subpaths stay in ONE a:path (hole and disjoint cases), in order,
 [[feature]]
 id = "path.number-syntax"
 group = "path"
-status = "pending"
-tests = []
-note = "Defect: arc flags written without separators (a40 40 0 01 80 0) drop the whole path (empty_svg if alone). Compact numbers (M0-1.5.5.5, exponents, repeated implicit commands, whitespace and comma variants) work. Tests in tests/defects/test_path_pending.py."
-
+status = "supported"
+tests = [
+  "tests/features/test_path_errors.py::test_compact_numbers_and_separators",
+  "tests/features/test_path_errors.py::test_repeated_implicit_commands_of_every_kind",
+  "tests/features/test_path_errors.py::test_arc_flags_without_separators",
+  "tests/features/test_path_errors.py::test_arc_with_separated_flags_and_a_compact_end_point",
+  "tests/features/test_path_errors.py::test_grammar_edges_follow_the_browser",
+]
+note = "Path-data numbers and separators as Chromium reads them: compact numbers (M0-1.5.5.5), exponents, signs, comma and any white space, repeated implicit commands (M then lineto, L, H, V, C, Q) and arc flags written without separators (a40 40 0 01 80 0 is flags 0 and 1, then 80 0; svg2ooxml drops the whole path for it, the data is rewritten with separated flags). Chromium differs from the SVG 1.1 grammar in that 10. is not a number (a digit must follow the dot), which is followed."
 [[feature]]
 id = "path.error-recovery"
 group = "path"
-status = "pending"
-tests = []
-note = "Defect: a bad number or unknown command letter drops the whole path instead of rendering up to the error; a path not starting with M is drawn from the origin; an invalid arc flag is not an error. Incomplete argument lists are cut correctly and empty/missing/lone-M d draws nothing. Tests in tests/defects/test_path_pending.py."
-
+status = "supported"
+tests = [
+  "tests/features/test_path_errors.py::test_data_up_to_an_incomplete_argument_list_is_drawn",
+  "tests/features/test_path_errors.py::test_data_up_to_a_bad_token_is_drawn",
+  "tests/features/test_path_errors.py::test_path_not_starting_with_moveto_draws_nothing",
+  "tests/features/test_path_errors.py::test_invalid_arc_flag_ends_the_data",
+  "tests/features/test_path_errors.py::test_empty_or_missing_data_draws_nothing",
+  "tests/features/test_path_errors.py::test_data_without_a_drawable_segment_draws_nothing",
+  "tests/features/test_path_errors.py::test_a_filled_path_with_an_error_is_filled_up_to_it",
+  "tests/features/test_path_errors.py::test_a_truncated_path_is_counted_and_a_good_one_is_not",
+  "tests/features/test_path_errors.py::test_path_data_written_the_ordinary_way_reaches_svg2ooxml_unchanged",
+  "tests/features/test_geometry_contexts.py::test_a_truncated_path_is_drawn_up_to_the_error_through_use",
+  "tests/features/test_geometry_contexts.py::test_geometry_rules_apply_to_a_marker_path",
+  "tests/features/test_geometry_contexts.py::test_a_truncated_path_under_a_group_transform_is_placed_by_the_transform",
+]
+note = "SVG 1.1 F.2 as Chromium applies it: path data is drawn up to the last complete segment before an error (bad number, unknown letter, bad or missing arc flag, number after Z, doubled comma, comma after a command letter); data that does not start with a moveto draws nothing; an incomplete argument list ends the data; empty, missing, lone-M and lone-Z data draw nothing. The data is cut in the preparation step (svg2ooxml drops the whole path on one bad token) and the cut is counted in stats paths_truncated; also verified for paths reached through use, markers and under group transforms."
 # ======== transform: 变换 ========
 
 [[feature]]
@@ -388,9 +464,14 @@ tests = [
   "tests/features/test_transform.py::test_scale_of_a_circle_keeps_a_preset_ellipse_when_uniform",
   "tests/features/test_transform.py::test_non_uniform_scale_of_a_circle_is_a_bezier_ellipse_within_bound",
   "tests/features/test_transform.py::test_uniform_scale_of_a_rounded_rect_stays_a_round_rect",
+  "tests/features/test_transform_css.py::test_non_uniform_scale_of_a_rounded_rect_makes_elliptical_corners",
+  "tests/features/test_transform_css.py::test_elliptical_corners_follow_the_scale",
+  "tests/features/test_transform_css.py::test_uniform_scale_and_rotation_keep_the_preset",
+  "tests/features/test_geometry_contexts.py::test_a_rounded_rect_in_defs_used_under_a_non_uniform_scale_gets_elliptical_corners",
+  "tests/features/test_geometry_contexts.py::test_a_rounded_rect_in_defs_used_with_a_plain_translation_stays_a_preset",
+  "tests/features/test_geometry_contexts.py::test_a_rounded_rect_in_a_non_uniformly_scaled_group_gets_elliptical_corners",
 ]
 note = "scale(s)/scale(sx sy), also negative: a positive scale of a rect is a prst=rect on the scaled frame, mirroring is baked into the vertices (no flipH/flipV). Differences: a non-uniform scale of a circle or an ellipse becomes four cubic Béziers (outline within 0.02 px); the stroke width scales by s, but under a non-uniform scale it becomes the geometric mean sqrt(sx*sy) of the two widths. Known defect outside the note: a rounded rect under non-uniform scale keeps circular corners (tests/defects/test_transform_pending.py)."
-
 [[feature]]
 id = "transform.rotate"
 group = "transform"
@@ -404,9 +485,9 @@ tests = [
   "tests/features/test_transform.py::test_rotate_of_a_rounded_rect_keeps_its_corners_within_bound",
   "tests/features/test_transform.py::test_rotate_of_a_line_and_a_polygon",
   "tests/features/test_transform.py::test_rotate_keeps_the_stroke_width",
+  "tests/features/test_transform_css.py::test_the_transform_attribute_rejects_css_units_and_the_element_is_drawn_untransformed",
 ]
 note = "rotate(a) and rotate(a cx cy) on shapes and groups: a rotated rect/polygon/line is baked into a custom path whose vertices equal the rotation of the SVG vertices (0.01 px); no a:xfrm rot is written. A rotated circle stays prst=ellipse; a rotated ellipse or rounded rect becomes Béziers within 0.02-0.03 px. Stroke width kept."
-
 [[feature]]
 id = "transform.skewX"
 group = "transform"
@@ -415,9 +496,10 @@ tests = [
   "tests/features/test_transform.py::test_skew_x_shifts_x_by_y_times_tan_of_the_angle",
   "tests/features/test_transform.py::test_skewed_ellipse_is_a_bezier_ellipse_within_bound",
   "tests/features/test_transform.py::test_skew_of_a_triangle_is_exact_not_refitted",
+  "tests/features/test_transform_css.py::test_skewed_rounded_rect_follows_the_shear",
+  "tests/features/test_transform_css.py::test_the_transform_attribute_rejects_css_units_and_the_element_is_drawn_untransformed",
 ]
 note = "skewX(a): x' = x + y*tan(a) baked into a custom path (exact vertices to 0.01 px for rects and polygons, straight edges kept; no skew attribute exists in DrawingML); an ellipse becomes four Béziers within 0.02 px."
-
 [[feature]]
 id = "transform.skewY"
 group = "transform"
@@ -456,23 +538,52 @@ tests = [
   "tests/features/test_transform_compose.py::test_a_group_transform_reaches_every_child",
   "tests/features/test_transform_compose.py::test_transform_on_the_root_element_applies_to_the_content",
   "tests/test_units.py::test_transform_list_applies_right_to_left",
+  "tests/features/test_transform_css.py::test_the_transform_attribute_grammar",
 ]
 note = "Transform lists (any separators, 12 compositions incl. rotate/skew/non-uniform scale in both orders), nested groups (up to 3 levels, native group frames resolved) and a transform on the root svg compose right to left; every vertex of a rect and a triangle equals the independent matrix product's image (0.01 px)."
-
 [[feature]]
 id = "transform.css-transform"
 group = "transform"
-status = "pending"
-tests = []
-note = "Defect: the CSS transform property (style attribute or style sheet: translate/translateX/rotate/scale/skewX/matrix, deg/rad/turn units) is ignored without warning; the transform attribute accepts deg but reads rad/turn/grad as degrees. Tests in tests/defects/test_transform_pending.py."
-
+status = "supported"
+tests = [
+  "tests/features/test_transform_css.py::test_css_transform_in_the_style_attribute",
+  "tests/features/test_transform_css.py::test_css_transform_from_a_style_sheet",
+  "tests/features/test_transform_css.py::test_css_transform_on_a_group_and_inside_a_nested_group",
+  "tests/features/test_transform_css.py::test_css_transform_outranks_the_attribute_and_none_cancels_it",
+  "tests/features/test_transform_css.py::test_an_invalid_css_transform_is_dropped_and_the_attribute_stays",
+  "tests/features/test_transform_css.py::test_individual_transform_properties",
+  "tests/features/test_transform_css.py::test_individual_properties_apply_before_the_transform_attribute",
+  "tests/features/test_transform_css.py::test_a_css_transform_is_counted_and_leaves_no_style",
+  "tests/features/test_transform_css.py::test_the_transform_attribute_rejects_css_units_and_the_element_is_drawn_untransformed",
+  "tests/features/test_transform_css.py::test_the_transform_attribute_grammar",
+]
+note = "The CSS transform property (style attribute or style sheet) and the individual translate/rotate/scale properties are resolved into one matrix(...) attribute: translate/translateX/Y, scale/scaleX/Y, rotate (deg, rad, grad, turn; a bare 0), skew/skewX/skewY, matrix, lists, none, case-insensitive names, em/cm/in/% lengths (% of the viewport, or of the box with transform-box). The property outranks the attribute (none cancels it); an invalid declaration (bare non-zero numbers, commas between functions) is dropped and the attribute stays, as in Chromium. The transform ATTRIBUTE has the SVG 1.1 grammar without units: Chromium ignores a whole attribute containing rotate(30deg), 1rad, 0.25turn, translate(10px) and so on (the element is drawn untransformed; svg2ooxml read the angle as degrees), so such an attribute is removed. 3D functions and perspective are reported: row transform.css-unresolved."
 [[feature]]
 id = "transform.origin"
 group = "transform"
-status = "pending"
-tests = []
-note = "Defect: transform-origin and transform-box are ignored (rotate(90) with transform-origin 70px 30px turns about (0,0)), with no warning. Tests in tests/defects/test_transform_pending.py."
+status = "supported"
+tests = [
+  "tests/features/test_transform_css.py::test_transform_origin_shifts_the_centre_of_a_transform_attribute",
+  "tests/features/test_transform_css.py::test_css_transform_about_an_origin",
+  "tests/features/test_transform_css.py::test_css_origin_outranks_the_attribute_and_a_group_origin_is_not_inherited",
+  "tests/features/test_transform_css.py::test_an_origin_without_a_transform_does_nothing",
+  "tests/features/test_transform_css.py::test_transform_origin_values_in_the_default_box",
+  "tests/features/test_transform_css.py::test_transform_box_of_a_rect",
+  "tests/features/test_transform_css.py::test_stroke_box_includes_half_the_stroke_width",
+  "tests/features/test_transform_css.py::test_transform_box_of_other_shapes",
+  "tests/features/test_transform_css.py::test_transform_box_percent_translate_refers_to_the_box",
+]
+note = "transform-origin (attribute, bare numbers allowed there, or CSS; CSS wins; not inherited; keywords, %, lengths, em, a third z value ignored) and CSS transform-box (view-box is the default and needs no geometry; fill-box/content-box/padding-box and stroke-box/border-box for rect, circle, ellipse, line, polyline, polygon and path, bbox computed exactly) are folded into the matrix: T(o) M T(-o). Chromium ignores transform-box given as an attribute, so do we. The box of a group, text, image or use is not known: reported by transform.css-unresolved."
 
+[[feature]]
+id = "transform.css-unresolved"
+group = "transform"
+status = "unsupported"
+tests = [
+  "tests/features/test_unresolved_css.py::test_unresolvable_transforms_are_reported",
+  "tests/features/test_unresolved_css.py::test_resolvable_properties_are_not_reported",
+]
+note = "CSS transform values that cannot become a 2D matrix here: 3D functions (rotateX/Y, translate3d, matrix3d, perspective), the three-value translate/scale/rotate forms, calc()/var() and units beyond em/rem/% in transforms or origins, and a fill-box/stroke-box of a group, text, image or use element. The document is reported with UNSUPPORTED_FEATURE; the property is left unapplied, the rest is converted."
 # ======== stroke: 描边 ========
 
 [[feature]]

@@ -234,6 +234,9 @@ class Converter:
             "texts_split": prepare_stats.texts_split, "texts_rotation_tagged": prepare_stats.texts_rotated,
             "script_runs_marked": prepare_stats.script_runs, "xml_recovered": prepare_stats.xml_recovered,
             "unsupported": list(prepare_stats.unsupported),
+            "shapes_removed": prepare_stats.shapes_removed, "paths_truncated": prepare_stats.paths_truncated,
+            "geometry_rewritten": prepare_stats.geometry_rewritten, "rects_as_paths": prepare_stats.rects_as_paths,
+            "transforms_rewritten": prepare_stats.transforms_rewritten,
             "root_rels_added": repairs.root_rels_added, **asdict(repairs.slides), **asdict(summary),
         }
         return stats, _warnings(prepare_stats)

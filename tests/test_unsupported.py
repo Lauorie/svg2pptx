@@ -18,8 +18,9 @@ def has(name: str) -> Callable[[etree._Element], bool]:
     return lambda root: root.find(f".//{SVG}{name}") is not None
 
 
-def test_registry_ships_empty_until_a_row_is_proven_unsupported() -> None:
-    assert dict(unsupported.DETECTORS) == {}
+def test_registry_holds_exactly_the_rows_proven_unsupported() -> None:
+    """A detector is registered only with its row in features.toml (test_feature_matrix checks the pairing)."""
+    assert sorted(unsupported.DETECTORS) == ["shapes.geometry-expression", "transform.css-unresolved"]
     root = etree.fromstring(svg_document(RECT, defs=TURBULENCE).encode())
     assert unsupported.find_unsupported(root) == ()
 
