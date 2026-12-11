@@ -134,9 +134,9 @@ def test_zero_length_dashes_and_gaps(convert: Convert, array: str) -> None:
     assert dash_disagreement(line.dashes, [float(v) for v in array.split()], 0) == []
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: a negative entry is used as its absolute value; SVG ignores the whole list (solid line)")
 @pytest.mark.parametrize("array", ["-1 2", "4 -2"])
 def test_a_negative_dash_makes_the_list_invalid(convert: Convert, array: str) -> None:
+    """svg2ooxml uses a negative entry as its absolute value; SVG ignores the whole list (solid line). Fixed by ``dashes._drop_invalid`` (R1)."""
     assert stroked(convert, f'stroke-dasharray="{array}"').dashes == ()
 
 
