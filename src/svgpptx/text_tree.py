@@ -23,9 +23,11 @@ class Slot:
 
     @property
     def characters(self) -> str:
+        """The characters held here ('' when there are none)."""
         return getattr(self.holder, self.name) or ""
 
     def write(self, characters: Optional[str]) -> None:
+        """Replace the characters held here."""
         setattr(self.holder, self.name, characters or None)
 
 

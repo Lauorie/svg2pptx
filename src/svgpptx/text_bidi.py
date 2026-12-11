@@ -30,24 +30,25 @@ drawn "fed CBA" as in Chromium); the formatting characters are invisible and are
 from __future__ import annotations
 
 import logging
-from typing import Mapping, Optional, Tuple
 from types import MappingProxyType
+from typing import Mapping, Optional, Tuple
 
 from lxml import etree
 
 from .geometry import tag
 from .text_fonts import inherited
+from .text_xml import drop_attribute
 
 logger = logging.getLogger(__name__)
 
 UNICODE_BIDI = "unicode-bidi"
-PDF, PDI = "‬", "⁩"
+PDF, PDI = "\u202c", "\u2069"
 # (unicode-bidi, right to left) -> the character that opens the stretch and the one that closes it
 CONTROLS: Mapping[Tuple[str, bool], Tuple[str, str]] = MappingProxyType({
-    ("bidi-override", False): ("‭", PDF), ("bidi-override", True): ("‮", PDF),
-    ("isolate-override", False): ("‭", PDF), ("isolate-override", True): ("‮", PDF),
-    ("embed", False): ("‪", PDF), ("embed", True): ("‫", PDF),
-    ("isolate", False): ("⁦", PDI), ("isolate", True): ("⁧", PDI),
+    ("bidi-override", False): ("\u202d", PDF), ("bidi-override", True): ("\u202e", PDF),
+    ("isolate-override", False): ("\u202d", PDF), ("isolate-override", True): ("\u202e", PDF),
+    ("embed", False): ("\u202a", PDF), ("embed", True): ("\u202b", PDF),
+    ("isolate", False): ("\u2066", PDI), ("isolate", True): ("\u2067", PDI),
 })
 OVERRIDES = ("bidi-override", "isolate-override")
 _STRONG_RTL = ("R", "AL")
@@ -103,7 +104,7 @@ def write_bidi_controls(root: etree._Element) -> int:
                 _wrap(node, *controls)
                 wrapped += 1
             if node is not text or mode != "plaintext":
-                node.attrib.pop(UNICODE_BIDI, None)  # svg2ooxml drops a text that carries it; plaintext is read by the paragraph plan
+                drop_attribute(node, UNICODE_BIDI)  # svg2ooxml drops a text that carries it; plaintext is read by the paragraph plan
     if wrapped:
         logger.debug("unicode-bidi: %d elements wrapped in formatting characters", wrapped)
     return wrapped

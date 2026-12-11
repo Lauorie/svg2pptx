@@ -25,6 +25,7 @@ from .geometry import tag
 from .lengths import ABSOLUTE, DEFAULT_FONT_PX, fmt_number, font_size_px, parse_length, to_user_units
 from .text_fonts import family_kind, inherited
 from .text_tree import positions_glyphs, texts
+from .text_xml import drop_attribute
 
 SHIFT = "data-s2p-shift"  # on a tspan: how far its characters are raised above the text's baseline, in user units
 # How far below its alphabetic position a run sits for each baseline, in em of its own font size (Chromium).
@@ -135,7 +136,7 @@ def _rises(text: etree._Element, offsets: List[float], text_lowered: float) -> L
         down += offset
         rise = -down + raised(child) + text_lowered - _lowered(child)
         for name in ("dy", "baseline-shift", "alignment-baseline", "dominant-baseline"):
-            child.attrib.pop(name, None)
+            drop_attribute(child, name)
         if (child.text or "").strip():
             rises.append((child, rise))
         if abs(down) > EPSILON and (child.tail or "").strip():
@@ -175,7 +176,7 @@ def resolve_baselines(root: etree._Element) -> BaselineStats:
         if abs(delta) > EPSILON:
             text.set("y", fmt_number(y + delta))
             moved += 1
-        declared = [name for name in ("alignment-baseline", "baseline-shift") if text.attrib.pop(name, None) is not None]
+        declared = [name for name in ("alignment-baseline", "baseline-shift") if drop_attribute(text, name)]
         if (inherited(text, "dominant-baseline") or "alphabetic") != "alphabetic":
             text.set("dominant-baseline", "alphabetic")  # folded into y: the converter must not shift again
             declared.append("dominant-baseline")

@@ -106,7 +106,7 @@ def polyline(segments: Tuple[Segment, ...]) -> List[Point]:
 
 def path_length(points: List[Point]) -> float:
     """The length of a polyline."""
-    return sum(math.dist(a, b) for a, b in zip(points, points[1:]))
+    return sum(math.dist(a, b) for a, b in zip(points, points[1:], strict=False))
 
 
 def is_straight(points: List[Point]) -> bool:
@@ -124,7 +124,7 @@ def is_straight(points: List[Point]) -> bool:
 def point_at(points: List[Point], distance: float) -> Tuple[Point, float]:
     """The point at a distance along a polyline and the direction there in degrees (extrapolated beyond its ends)."""
     travelled = 0.0
-    spans = [(a, b, math.dist(a, b)) for a, b in zip(points, points[1:]) if math.dist(a, b) > 0]
+    spans = [(a, b, math.dist(a, b)) for a, b in zip(points, points[1:], strict=False) if math.dist(a, b) > 0]
     for index, (a, b, span) in enumerate(spans):
         if distance <= travelled + span or index == len(spans) - 1:
             share = (distance - travelled) / span

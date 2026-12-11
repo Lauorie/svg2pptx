@@ -25,6 +25,7 @@ from .text_runs import SCRIPT_AUTO_SHRINK
 from .text_spacing import GAP, spacing_ratio
 from .text_style import CAPS, DECORATION, HIDDEN
 from .text_tree import XML_SPACE, Slot, positions_glyphs, slots, texts
+from .text_xml import drop_attribute
 
 logger = logging.getLogger(__name__)
 CONSUMED = ("letter-spacing", GAP, SHIFT, HIDDEN, DECORATION, TEXT_TRANSFORM, CAPS, ORIENTATION)  # read into the plans here; svg2ooxml must not apply its own idea of them
@@ -160,14 +161,14 @@ def encode_texts(root: etree._Element) -> EncodeStats:
             changed = changed or characters != slot.characters
             slot.write(characters)
             planned += plan != EMPTY_RUN
-        text.attrib.pop(UNICODE_BIDI, None)
+        drop_attribute(text, UNICODE_BIDI)
         if (inherited(text, "direction") or "").strip().lower() == "rtl" and text.get("direction") is None:
             text.set("direction", "rtl")  # the converter places the frame for the direction it finds on the text itself
             changed = True
         for node in text.iter():
-            node.attrib.pop(XML_SPACE, None)  # nothing is left for the converter to preserve or collapse
+            drop_attribute(node, XML_SPACE)  # nothing is left for the converter to preserve or collapse
             for name in CONSUMED:
-                changed = node.attrib.pop(name, None) is not None or changed
+                changed = drop_attribute(node, name) or changed
         marked += changed
     logger.debug("text marks: %d texts, %d runs with a plan", marked, planned)
     return EncodeStats(marked, planned, table.plans if marked else ())

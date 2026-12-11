@@ -29,6 +29,7 @@ from .lengths import fmt_number, font_size_px
 from .text_fonts import inherited
 from .text_paint import rgb, unit_interval
 from .text_tree import slots, texts
+from .text_xml import drop_attribute
 
 logger = logging.getLogger(__name__)
 HIDDEN = "data-s2p-hidden"          # "1": the characters are laid out but not painted; "0": painted inside a hidden parent
@@ -208,9 +209,9 @@ def _decorate(text: etree._Element) -> int:
     while stack:
         node, above = stack.pop()
         painted = _merged(above, _decoration(node))
-        node.attrib.pop("text-decoration", None)
+        drop_attribute(node, "text-decoration")
         for name in (DECORATION_STYLE, DECORATION_COLOUR):
-            node.attrib.pop(name, None)
+            drop_attribute(node, name)
         if any_declared:
             node.set(DECORATION, ";".join(f"{key}={value}" for key, value in sorted(painted.items())) or "none")
             written += 1
@@ -272,11 +273,11 @@ def normalise_text_styles(root: etree._Element) -> StyleStats:
             if gone and node.getparent() is not None:
                 _drop(node)
                 removed += 1
-        if font_size_px(text) <= 0 or not any(_visible(slot.styled) for slot in slots(text) if slot.characters.strip()):
-            if any(slot.characters.strip() for slot in slots(text)):
-                _drop(text)  # nothing of it is painted
-                removed += 1
-                continue
+        unseen = font_size_px(text) <= 0 or not any(_visible(slot.styled) for slot in slots(text) if slot.characters.strip())
+        if unseen and any(slot.characters.strip() for slot in slots(text)):
+            _drop(text)  # nothing of it is painted
+            removed += 1
+            continue
         transformed += _transform_characters(text)
         rewritten += _normalise(text) + _decorate(text)
     logger.debug("text styles: %d removed, %d attributes rewritten, %d stretches transformed", removed, rewritten, transformed)

@@ -12,6 +12,7 @@ and percentages (``em`` and ``%`` refer to the parent's font size), nested as de
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import List, Optional, Tuple
 
@@ -74,9 +75,11 @@ class _Parser:
         return self._tokens[self._at - 1]
 
     def finished(self) -> bool:
+        """True when every token has been read."""
         return self._at >= len(self._tokens)
 
     def sum(self) -> float:
+        """Read a sum of products; its value in px."""
         value = self._product()
         while self._peek() in ("+", "-"):
             sign = self._take()[0]
@@ -154,7 +157,7 @@ def evaluate(expression: str, em: float) -> float:
         raise UnresolvableExpressionError(expression)
     parser = _Parser(_tokens(expression), em)
     value = parser.sum()
-    if not parser.finished() or value != value or abs(value) == float("inf"):
+    if not parser.finished() or not math.isfinite(value):
         raise InvalidExpressionError(expression)
     return max(0.0, value)
 

@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import math
 from typing import Optional, Tuple
 
 import tinycss2.color4
@@ -28,7 +29,7 @@ def unit_interval(value: Optional[str], default: float = 1.0) -> float:
         number = float(text[:-1]) / 100.0 if text.endswith("%") else float(text)
     except ValueError:
         return default
-    if number != number:
+    if math.isnan(number):
         return default
     return max(0.0, min(1.0, number))
 

@@ -19,6 +19,7 @@ from .lengths import fmt_number, to_user_units
 from .text_graphemes import clusters
 from .text_spacing import GAP
 from .text_tree import is_drawn
+from .text_xml import attributes, drop_attribute
 
 POSITIONING = ("x", "y", "dx", "dy", "rotate", "id")
 _LISTS = ("x", "y", "dy")
@@ -78,7 +79,8 @@ class _Collector:
         if not self.pending_dy:
             return None
         numbers = [length(value) for value in self.pending_dy]  # plain numbers add up; anything else is passed on as written
-        dy = f"{sum(numbers):g}" if all(number is not None for number in numbers) else self.pending_dy[-1]
+        known = [value for value in numbers if value is not None]
+        dy = f"{sum(known):g}" if len(known) == len(numbers) else self.pending_dy[-1]
         self.pending_dy.clear()
         return dy
 
@@ -117,11 +119,11 @@ class _Collector:
         if offsets:
             frames = [*frames, _Frame(offsets)]
         if node.tag == tag("tspan") and node.get("dy"):
-            self.pending_dy.append(node.get("dy"))
+            self.pending_dy.append(str(node.get("dy")))
         self._emit(styling, node.text, frames)
         for child in node:
             if child.tag == tag("tspan"):
-                inherited = {**(styling or {}), **{key: value for key, value in child.attrib.items() if key not in POSITIONING}}
+                inherited = {**(styling or {}), **{key: value for key, value in attributes(child).items() if key not in POSITIONING}}
                 self.walk(child, inherited, frames)
             self._emit(styling, child.tail, frames)
 
@@ -151,7 +153,7 @@ def flatten_tspans(root: etree._Element) -> int:
             if segment.gap:
                 previous.set(GAP, fmt_number(segment.gap))
             previous.text = segment.characters
-        text.attrib.pop("dx", None)  # every dx is a gap now; the one in front of the first character moves the text
+        drop_attribute(text, "dx")  # every dx is a gap now; the one in front of the first character moves the text
         if collector.lead:
             start = to_user_units(text, text.get("x")) if text.get("x") is not None else 0.0
             if start is None:

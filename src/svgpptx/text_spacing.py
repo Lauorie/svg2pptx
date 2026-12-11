@@ -10,11 +10,13 @@ element that declares it; an invalid value is no declaration (the parent's value
 """
 from __future__ import annotations
 
+import math
 from typing import Optional
 
 from lxml import etree
 
-from .lengths import EX_IN_EM, ABSOLUTE, DEFAULT_FONT_PX, font_size_px, parse_length
+from .lengths import ABSOLUTE, DEFAULT_FONT_PX, EX_IN_EM, font_size_px, parse_length
+from .text_xml import number
 
 GAP = "data-s2p-gap"   # on a tspan written by ``text_flow``: extra space after its characters, in user units
 SPACING_LIMIT = 400_000  # ST_TextPoint: hundredths of a point
@@ -61,11 +63,8 @@ def spacing_ratio(node: etree._Element, own_text: bool) -> Optional[float]:
     """
     size = font_size_px(node)
     gap = 0.0
-    if own_text and node.get(GAP):
-        try:
-            gap = float(node.get(GAP))
-        except ValueError:
-            gap = 0.0
+    if own_text:
+        gap = number(node, GAP)
     total = letter_spacing(node) + gap
     if size <= 0 or (not total and not declares_spacing(node)):
         return None
@@ -75,6 +74,6 @@ def spacing_ratio(node: etree._Element, own_text: bool) -> Optional[float]:
 def spacing_attribute(ratio: float, size_hundredths: float) -> int:
     """``spc`` for a run of the given ``sz``: hundredths of a point, within the schema's range."""
     value = ratio * size_hundredths
-    if value != value:  # not a number
+    if math.isnan(value):  # not a number
         return 0
     return round(max(-SPACING_LIMIT, min(SPACING_LIMIT, value)))

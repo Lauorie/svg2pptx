@@ -17,7 +17,7 @@ from svgpptx import ConversionWarning, Converter
 
 Convert = Callable[..., Converted]
 T = 'y="50" font-size="20" font-family="Arial"'
-RLO, LRO, PDF = "‮", "‭", "‬"
+RLO, LRO, PDF = "\u202e", "\u202d", "\u202c"
 
 
 def alphas(box: Box) -> List[Optional[int]]:
@@ -147,7 +147,7 @@ def test_embed_and_isolate_on_a_tspan_and_plaintext(convert: Convert) -> None:
     """Probes 'embed rtl on a tspan ...', 'isolate rtl ...', 'plaintext on a tspan does nothing', 'plaintext rtl ...'."""
     def stored(mode: str) -> str:
         return only_box(convert(f'<text x="200" {T}>ab<tspan style="direction:rtl;unicode-bidi:{mode}">CD.</tspan>fg</text>')[1]).text
-    assert (stored("embed"), stored("isolate"), stored("plaintext")) == ("ab‫CD.‬fg", "ab⁧CD.⁩fg", "abCD.fg")
+    assert (stored("embed"), stored("isolate"), stored("plaintext")) == ("ab\u202bCD.\u202cfg", "ab\u2067CD.\u2069fg", "abCD.fg")
     plain = only_box(convert(f'<text x="200" {T} style="direction:rtl;unicode-bidi:plaintext">ABC def.</text>')[1])
     assert (plain.text, plain.algn, plain.rtl) == ("ABC def.", "r", None) and plain.x + plain.w == pytest.approx(200, abs=0.06)
     hebrew = only_box(convert(f'<text x="200" {T} style="unicode-bidi:plaintext">אבג abc.</text>')[1])

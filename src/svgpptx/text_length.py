@@ -22,6 +22,7 @@ from .text_graphemes import clusters
 from .text_metrics import advance
 from .text_spacing import GAP, letter_spacing
 from .text_tree import Slot, positions_glyphs, slots, texts
+from .text_xml import drop_attribute
 
 _ATTRIBUTES = ("textLength", "lengthAdjust")
 
@@ -81,5 +82,5 @@ def apply_text_lengths(root: etree._Element) -> int:
         for node in text.iter():
             for name in _ATTRIBUTES:
                 if isinstance(node.tag, str):
-                    node.attrib.pop(name, None)
+                    drop_attribute(node, name)
     return stretched

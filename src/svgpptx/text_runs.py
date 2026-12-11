@@ -16,6 +16,7 @@ from lxml import etree
 
 from .text_marks import BIDI_CONTROLS, EMPTY, EMPTY_RUN, ESC, ParagraphPlan, Piece, Plan, RunPlan, decode, has_marks
 from .text_spacing import spacing_attribute
+from .text_xml import drop_attribute, number, parent_of
 
 logger = logging.getLogger(__name__)
 # PowerPoint and LibreOffice draw a run with a baseline shift at roughly this share of its nominal size.
@@ -63,7 +64,7 @@ def _put(properties: etree._Element, name: str) -> etree._Element:
 def _flag(properties: etree._Element, name: str, value: str, default: str) -> None:
     """Set an attribute of ``a:rPr``, or remove it when the value is the schema's default."""
     if value == default:
-        properties.attrib.pop(name, None)
+        drop_attribute(properties, name)
     else:
         properties.set(name, value)
 
@@ -94,12 +95,12 @@ def _apply_run(properties: etree._Element, plan: RunPlan) -> None:
         if spacing:
             properties.set("spc", str(spacing))
         else:
-            properties.attrib.pop("spc", None)
+            drop_attribute(properties, "spc")
     if plan.baseline:
         properties.set("baseline", str(plan.baseline))
         if properties.get("sz"):
             # A renderer draws a shifted run smaller; the run carries its real size, so it is written larger by the same share.
-            properties.set("sz", str(min(MAX_SIZE, round(int(properties.get("sz")) / SCRIPT_AUTO_SHRINK))))
+            properties.set("sz", str(min(MAX_SIZE, round(number(properties, "sz") / SCRIPT_AUTO_SHRINK))))
     if plan.cap is not None:
         _flag(properties, "cap", plan.cap, "none")
     if plan.underline is not None:
@@ -148,7 +149,7 @@ def _apply_paragraph(paragraph: etree._Element, plan: ParagraphPlan) -> None:
     if plan.right_to_left is True:
         properties.set("rtl", "1")
     elif plan.right_to_left is False:
-        properties.attrib.pop("rtl", None)
+        drop_attribute(properties, "rtl")
 
 
 def _rescale(shape: etree._Element, before: int, after: int) -> None:
@@ -157,12 +158,12 @@ def _rescale(shape: etree._Element, before: int, after: int) -> None:
     off, ext = (xfrm.find(f"{A}{name}") for name in ("off", "ext")) if xfrm is not None else (None, None)
     if off is None or ext is None or before <= 0 or after <= 0 or before == after:
         return
-    old = float(ext.get("cx"))
+    old = number(ext, "cx")
     new = old * after / before
     properties = shape.find(f".//{A}pPr")
-    alignment = properties.get("algn") if properties is not None else None
+    alignment = (properties.get("algn") if properties is not None else None) or "l"
     shift = {"ctr": (old - new) / 2, "r": old - new}.get(alignment, 0.0)
-    off.set("x", str(round(float(off.get("x")) + shift)))
+    off.set("x", str(round(number(off, "x") + shift)))
     ext.set("cx", str(round(new)))
 
 
@@ -178,9 +179,9 @@ def _stand_up(shape: etree._Element, vertical: str) -> None:
     off, ext = (xfrm.find(f"{A}{name}") for name in ("off", "ext")) if xfrm is not None else (None, None)
     if off is None or ext is None or body is None:
         return
-    left, top, length, height = (float(node.get(name)) for node, name in ((off, "x"), (off, "y"), (ext, "cx"), (ext, "cy")))
+    left, top, length, height = (number(node, name) for node, name in ((off, "x"), (off, "y"), (ext, "cx"), (ext, "cy")))
     properties = shape.find(f".//{A}pPr")
-    share = {"ctr": 0.5, "r": 1.0}.get(properties.get("algn") if properties is not None else None, 0.0)
+    share = {"ctr": 0.5, "r": 1.0}.get((properties.get("algn") if properties is not None else None) or "l", 0.0)
     x, y = left + share * length, top + height * LINE_ASCENT / LINE_HEIGHT
     off.set("x", str(round(x - height / 2.0)))
     off.set("y", str(round(y - share * length)))
@@ -204,7 +205,7 @@ def _xfrm(node: etree._Element) -> Optional[etree._Element]:
 
 def _pair(xfrm: etree._Element, name: str, first: str, second: str) -> Optional[Tuple[float, float]]:
     part = xfrm.find(f"{A}{name}")
-    return None if part is None else (float(part.get(first)), float(part.get(second)))
+    return None if part is None else (number(part, first), number(part, second))
 
 
 def _children_box(group: etree._Element) -> Optional[Box]:
@@ -229,14 +230,14 @@ def _child_space(group: etree._Element) -> Optional[Box]:
 def _hugs_children(group: etree._Element) -> bool:
     """True when a group's child space is exactly the union of its children's frames (how svg2ooxml sizes its groups)."""
     space, box = _child_space(group), _children_box(group)
-    return space is not None and box is not None and all(abs(a - b) <= 1 for a, b in zip(space, box))
+    return space is not None and box is not None and all(abs(a - b) <= 1 for a, b in zip(space, box, strict=True))
 
 
 def _refit(group: etree._Element) -> None:
     """Shrink a group's box to its children again, without moving any child on the slide."""
     xfrm, space, box = _xfrm(group), _child_space(group), _children_box(group)
     off, ext = (_pair(xfrm, "off", "x", "y"), _pair(xfrm, "ext", "cx", "cy")) if xfrm is not None else (None, None)
-    if space is None or box is None or off is None or ext is None or space[2] <= space[0] or space[3] <= space[1]:
+    if xfrm is None or space is None or box is None or off is None or ext is None or space[2] <= space[0] or space[3] <= space[1]:
         return
     scale_x, scale_y = ext[0] / (space[2] - space[0]), ext[1] / (space[3] - space[1])
     values = {"off": (off[0] + (box[0] - space[0]) * scale_x, off[1] + (box[1] - space[1]) * scale_y),
@@ -245,20 +246,26 @@ def _refit(group: etree._Element) -> None:
     for name, (first, second) in values.items():
         keys = ("x", "y") if name.endswith("ff") else ("cx", "cy")
         part = xfrm.find(f"{A}{name}")
+        if part is None:
+            continue
         part.set(keys[0], str(round(first)))
         part.set(keys[1], str(round(second)))
 
 
 def _split(run: etree._Element, pieces: List[Tuple[Piece, Optional[RunPlan]]]) -> List[etree._Element]:
     """Replace one run by a run per piece that has characters; returns the new runs in order."""
-    parent, made = run.getparent(), []
+    parent = parent_of(run)
+    made: List[etree._Element] = []
     position = parent.index(run)
     for piece, plan in pieces:
         if not piece.text:
             continue
         copy = deepcopy(run)
         copy.tail = None
-        copy.find(f"{A}t").text = piece.text
+        holder = copy.find(f"{A}t")
+        if holder is None:
+            continue
+        holder.text = piece.text
         if plan is not None and plan != EMPTY_RUN:
             properties = copy.find(f"{A}rPr")
             if properties is None:
@@ -321,7 +328,7 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
             resolved: List[Tuple[Piece, Optional[RunPlan]]] = []
             for piece in pieces:
                 run_plan, paragraph_plan = _lookup(plans, piece.plan)
-                _apply_paragraph(run.getparent(), paragraph_plan)
+                _apply_paragraph(parent_of(run), paragraph_plan)
                 upright = upright or paragraph_plan.vertical
                 planned += run_plan != EMPTY_RUN and bool(piece.text)
                 east_asian += bool(run_plan.east_asian) and bool(piece.text)

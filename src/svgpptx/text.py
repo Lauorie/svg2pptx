@@ -33,6 +33,7 @@ from .geometry import (
 )
 from .text_baseline import rebase_shifts
 from .text_space import COLLAPSIBLE
+from .text_xml import attributes, drop_attribute
 
 EM_LENGTH = re.compile(r"^\s*(-?[0-9]*\.?[0-9]+)\s*em\s*$")
 ROTATION_TAG = "s2p-rot"
@@ -84,7 +85,7 @@ def stacked_lines(text: etree._Element) -> Optional[List[Line]]:
         if y is None or offset is None:
             return None
         y += offset
-        styling = {key: value for key, value in child.attrib.items() if key not in ("x", "y", "dy", "id")}
+        styling = {key: value for key, value in attributes(child).items() if key not in ("x", "y", "dy", "id")}
         lines.append((x, y, child.text, styling, list(child)))
     return lines or None  # a single positioned tspan too: the converter drops the text's y beside a tspan with x
 
@@ -134,7 +135,7 @@ def _unrotate(text: etree._Element, matrix: Matrix, anchor: Tuple[float, float],
     group.tail, text.tail = text.tail, None
     parent.replace(text, group)
     group.append(text)
-    text.attrib.pop("transform", None)
+    drop_attribute(text, "transform")
 
 
 def tag_rotated_texts(root: etree._Element) -> int:

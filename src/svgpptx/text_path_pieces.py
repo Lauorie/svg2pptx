@@ -29,6 +29,7 @@ from .text_baseline import raised
 from .text_path import Point, is_straight, point_at, single_text_path
 from .text_path_layout import PathGlyph, PathLayout, layout
 from .text_tree import XML_SPACE
+from .text_xml import attributes, drop_attribute
 
 TOLERANCE = 0.08   # em the path may leave the baseline of a piece, to either side
 MAX_PIECES = 400   # per text: more than any label needs; a longer text keeps longer pieces
@@ -137,7 +138,7 @@ def _piece(text: etree._Element, text_path: etree._Element, found: PathLayout, p
     angle, beside, _ = _fit(points, piece[0].start, _ink_end(piece))
     off = beside + found.lift   # at right angles to the baseline: half way into the path's rise, plus the dy of the text
     x, y = x - off * math.sin(math.radians(angle)), y + off * math.cos(math.radians(angle))
-    copy = etree.Element(text.tag, {key: value for key, value in text.attrib.items() if key not in _OWN})
+    copy = etree.Element(text.tag, {key: value for key, value in attributes(text).items() if key not in _OWN})
     for key, value in text_path.attrib.items():
         if key not in _OWN:
             copy.set(key, value)
@@ -182,7 +183,7 @@ def _straight(text: etree._Element, text_path: etree._Element, found: PathLayout
         if key not in _OWN:
             text.set(key, value)  # the textPath's own styling wins over the text's
     for name in ("x", "y", "dx", "dy", "rotate"):
-        text.attrib.pop(name, None)
+        drop_attribute(text, name)
     text.set("x", fmt_number(round(x, 4)))
     text.set("y", fmt_number(round(y, 4)))
     text.set("text-anchor", found.anchor)

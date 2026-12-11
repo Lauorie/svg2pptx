@@ -39,6 +39,7 @@ from .text_graphemes import clusters, starts_cluster
 from .text_metrics import advance, metrics_known
 from .text_spacing import GAP, letter_spacing
 from .text_tree import is_drawn
+from .text_xml import attributes
 
 _ATTRIBUTES = ("x", "y", "dx", "dy")
 _POSITIONING = (*_ATTRIBUTES, "rotate", "id", "textLength", "lengthAdjust")
@@ -101,12 +102,12 @@ def _glyphs(text: etree._Element) -> Optional[List[_Glyph]]:
                 continue
             if child.tag != tag("tspan"):
                 return False
-            own = {key: value for key, value in child.attrib.items() if key not in _POSITIONING and key != "text-anchor"}
+            own = {key: value for key, value in attributes(child).items() if key not in _POSITIONING and key != "text-anchor"}
             if not walk(child, {**(styling or {}), **own}):
                 return False
             emit(child.tail)
         for name, values in lists.items():
-            for glyph, value in zip(glyphs[first:], values):  # written after the children: an inner list has already claimed its glyphs
+            for glyph, value in zip(glyphs[first:], values, strict=False):  # written after the children: an inner list has already claimed its glyphs
                 if getattr(glyph, f"_{name}", False):
                     continue
                 setattr(glyph, name, value)
@@ -214,17 +215,18 @@ def _chunks(glyphs: List[_Glyph]) -> List[_Chunk]:
 
 def _write(text: etree._Element, chunk: _Chunk) -> etree._Element:
     """The text element of one chunk."""
-    element = etree.Element(text.tag, {key: value for key, value in text.attrib.items() if key not in _POSITIONING})
+    element = etree.Element(text.tag, {key: value for key, value in attributes(text).items() if key not in _POSITIONING})
     element.set("x", fmt_number(round(chunk.x, 4)))
     element.set("text-anchor", "start" if chunk.placed else chunk.anchor)
     element.set("y", fmt_number(round(chunk.y, 4)))
     shared = chunk.glyphs[0].styling
     if shared is not None and all(glyph.styling == shared for glyph in chunk.glyphs):
-        element.attrib.update(shared)  # one styling for the whole chunk: it is the text's (the frame follows its font size)
+        for key, value in shared.items():
+            element.set(key, value)  # one styling for the whole chunk: it is the text's (the frame follows its font size)
     else:
         shared = None
     runs: List[Tuple[Optional[Dict[str, str]], str, float, float]] = []  # styling, characters, drop before, gap after
-    for glyph, gap, drop in zip(chunk.glyphs, chunk.gaps, chunk.drops):
+    for glyph, gap, drop in zip(chunk.glyphs, chunk.gaps, chunk.drops, strict=True):
         styling = None if shared is not None else glyph.styling
         if runs and runs[-1][0] == styling and not drop and not runs[-1][3]:
             runs[-1] = (styling, runs[-1][1] + glyph.character, runs[-1][2], gap)
@@ -244,11 +246,13 @@ def _write(text: etree._Element, chunk: _Chunk) -> etree._Element:
             head.text = characters[:-len(last)]
             if drop:
                 head.set("dy", fmt_number(drop))
-            characters, drop = last, 0.0
+            written, lowered = last, 0.0
+        else:
+            written, lowered = characters, drop
         previous = etree.SubElement(element, tag("tspan"), styling or {})
-        previous.text = characters
-        if drop:
-            previous.set("dy", fmt_number(drop))
+        previous.text = written
+        if lowered:
+            previous.set("dy", fmt_number(lowered))
         if gap:
             previous.set(GAP, fmt_number(gap))
     return element

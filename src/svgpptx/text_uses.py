@@ -25,6 +25,7 @@ from lxml import etree
 from .geometry import XLINK_HREF, tag
 from .lengths import fmt_number, parse_length, to_user_units
 from .limits import DEFAULT_LIMITS, Limits
+from .text_xml import drop_attribute
 
 logger = logging.getLogger(__name__)
 MAX_ROUNDS = 8       # a use may point at a group whose own uses point at texts
@@ -102,13 +103,14 @@ def _drop_clipped(clone: etree._Element, port: Viewport, origin: Tuple[float, fl
     """Remove the texts of a symbol that start outside its viewport (a browser clips them away). Returns texts removed."""
     scale_x, scale_y, shift_x, shift_y, width, height = port
     removed = 0
-    for text in [node for node in clone.iter(tag("text"))]:
+    for text in list(clone.iter(tag("text"))):
         parent = text.getparent()
         placed = [parse_length((text.get(name) or "0").replace(",", " ").split()[0]) if (text.get(name) or "0").strip() else None for name in ("x", "y")]
         plain = all(node.get("transform") is None for node in [text, *text.iterancestors()] if node is not clone and clone in [node, *node.iterancestors()])
-        if parent is None or not plain or any(value is None or value[1] not in ("", "px") for value in placed):
+        known = [value for value in placed if value is not None and value[1] in ("", "px")]
+        if parent is None or not plain or len(known) != len(placed):
             continue  # under a transform of its own or in a unit this step does not resolve: kept
-        x, y = placed[0][0] * scale_x + shift_x - origin[0], placed[1][0] * scale_y + shift_y - origin[1]
+        x, y = known[0][0] * scale_x + shift_x - origin[0], known[1][0] * scale_y + shift_y - origin[1]
         size = 16.0 * max(scale_x, scale_y)
         if x > width or y - size > height or y < 0 or (x < 0 and (text.get("text-anchor") or "start") == "start" and x < -width):
             parent.remove(text)
@@ -140,14 +142,14 @@ def _instance(use: etree._Element, target: etree._Element) -> Optional[etree._El
         own = (to_user_units(target, target.get("x"), "x") or 0.0 if target.get("x") else 0.0,
                to_user_units(target, target.get("y"), "y") or 0.0 if target.get("y") else 0.0)
         for name in _VIEWPORT:
-            clone.attrib.pop(name, None)
+            drop_attribute(clone, name)
         if port[:4] != (1.0, 1.0, 0.0, 0.0):
             mapping = f"translate({fmt_number(port[2])}, {fmt_number(port[3])}) scale({fmt_number(port[0])}, {fmt_number(port[1])})"
             clone.set("transform", f"{mapping} {clone.get('transform')}" if clone.get("transform") else mapping)
         if hidden:
             _drop_clipped(clone, port, own)
     for node in clone.iter():
-        node.attrib.pop("id", None)  # the copy must not duplicate ids
+        drop_attribute(node, "id")  # the copy must not duplicate ids
     group.append(clone)
     group.tail = use.tail
     return group
@@ -161,7 +163,7 @@ def inline_text_uses(root: etree._Element, limits: Limits = DEFAULT_LIMITS) -> i
     """
     replaced = copied = 0
     for _ in range(MAX_ROUNDS):
-        targets = {node.get("id"): node for node in root.iter() if isinstance(node.tag, str) and node.get("id")}
+        targets = {str(node.get("id")): node for node in root.iter() if isinstance(node.tag, str) and node.get("id")}
         changed = 0
         for use in list(root.iter(tag("use"))):
             target, parent = _target(use, targets), use.getparent()
