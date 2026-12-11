@@ -2,277 +2,113 @@
 
 One broken or hostile document must not hang, exhaust or slow the service for everybody else, and no count of
 shapes or bytes can promise that for a third-party converter. So the conversion itself happens in one of a few
-pre-started worker processes (``worker``), and this module is the parent's side:
+pre-started worker processes (``worker``; ``worker_process`` is the parent's handle on one), and this module
+shares them out:
 
-* time: the parent waits for the answer until the deadline, then kills the worker's process group;
-* memory: while it waits it reads the worker's resident memory from ``/proc/<pid>/statm`` every few
-  milliseconds and kills it above the allowance (what the user means by memory); the worker also lives under an
-  ``RLIMIT_DATA`` the kernel enforces at once, for an allocation too sudden to be seen by polling;
-* a killed or dead worker is replaced at once (the new one warms up in the background) and its temporary
-  directory is removed; the caller gets ``timeout`` / ``out_of_memory`` / ``conversion_failed``.
+* one budget of ``IsolationConfig.deadline_seconds`` runs from the moment the caller asks and covers the wait for
+  a free worker and the conversion; when it is used up the worker's process group is killed (``timeout``);
+* callers are served in the order they came; one that gets no worker within ``queue_seconds`` is told so at once
+  (``busy``) instead of waiting for conversions that are not its own;
+* memory: while the parent waits it reads the worker's resident memory from ``/proc/<pid>/statm`` every few
+  milliseconds and kills it above the allowance; the worker also lives under an ``RLIMIT_DATA`` the kernel
+  enforces at once, for an allocation too sudden to be seen by polling (``out_of_memory``);
+* a killed or dead worker is replaced at once; the new one warms up in a thread of its own and is handed out only
+  when it is ready, so nobody's budget is spent on a start that is slow.
 
 Linux only: without ``/proc`` and ``resource`` the limits cannot be applied and ``WorkerPool`` refuses to start.
 """
 from __future__ import annotations
 
-import contextlib
-import json
+import collections
 import logging
 import os
-import queue
-import select
-import shutil
-import signal
-import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Deque, Dict, List, Optional, Set
 
+from . import worker_folders
 from .config import ConverterConfig
+from .placing import Source
 from .results import ErrorCode, Failure
-from .worker import FOLDER_PREFIX
+from .worker_process import IsolationUnavailableError, Worker, WorkerDied
 
+__all__ = ["IsolationUnavailableError", "WorkerPool"]
 logger = logging.getLogger(__name__)
-PAGE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
-RELAYED_LOGGERS = ("", "svgpptx", "svg2ooxml")
-STDERR_TAIL = 2000
+Deliver = Callable[[Path], None]   # takes the finished package out of the worker's folder; may raise ``Failure``
 
 
-class IsolationUnavailableError(RuntimeError):
-    """The worker processes cannot be started with their limits in force."""
+class _Closed(Exception):
+    """The pool was closed while a caller waited."""
 
 
-class _WorkerDied(Exception):
-    """The worker process ended without answering."""
+class _Ticket:
+    """A caller's place in the queue."""
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.worker: Optional[Worker] = None
 
 
-def _memory(pid: int) -> Tuple[int, int]:
-    """(resident, data) bytes of a process; zeros when it is gone."""
-    try:
-        fields = Path(f"/proc/{pid}/statm").read_text(encoding="ascii").split()
-    except OSError:
-        return 0, 0
-    return int(fields[1]) * PAGE, int(fields[5]) * PAGE
+class _Line:
+    """Idle workers and the callers waiting for one, first come first served."""
 
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._idle: Deque[Worker] = collections.deque()
+        self._waiting: Deque[_Ticket] = collections.deque()
+        self._closed = False
 
-def _relay_level() -> int:
-    """The lowest level at which any of the loggers the worker feeds would emit."""
-    return min(logging.getLogger(name).getEffectiveLevel() for name in RELAYED_LOGGERS)
-
-
-class Worker:
-    """One child process and its private temporary directory; used by one thread at a time."""
-
-    def __init__(self, config: ConverterConfig, number: int) -> None:
-        self._isolation = config.isolation
-        self.number = number
-        self.folder = Path(tempfile.mkdtemp(prefix=FOLDER_PREFIX))
-        self.ready: Optional[Dict[str, Any]] = None
-        self._buffer = b""
-        self._stderr: List[str] = []
-        self._poll = select.poll()
-        package_parent = str(Path(__file__).resolve().parents[1])
-        environment = {**os.environ, "TMPDIR": str(self.folder), "PYTHONDONTWRITEBYTECODE": "1",
-                       "PYTHONPATH": os.pathsep.join([package_parent, *(entry for entry in sys.path if entry)])}
-        try:
-            self._process = subprocess.Popen(  # noqa: S603 - our own module, no shell
-                [self._isolation.python or sys.executable, "-m", "svgpptx.worker"], stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment, cwd=self.folder, start_new_session=True)
-        except OSError:
-            shutil.rmtree(self.folder, ignore_errors=True)
-            raise
-        if self._process.stdout is not None:
-            self._poll.register(self._process.stdout.fileno(), select.POLLIN)  # poll, not select: descriptors above 1023 work
-        self._reader = threading.Thread(target=self._drain_stderr, name=f"svgpptx-worker-{number}-stderr", daemon=True)
-        self._reader.start()
-        with contextlib.suppress(_WorkerDied):  # reported when the ready message is awaited
-            self._write({"config": config.to_json()})
-
-    @property
-    def pid(self) -> int:
-        """The process id of the worker."""
-        return self._process.pid
-
-    def alive(self) -> bool:
-        """Whether the process is still running."""
-        return self._process.poll() is None
-
-    def _drain_stderr(self) -> None:
-        """Pass what the worker (or a library in it) prints on to the log; keep the end for error messages."""
-        stream = self._process.stderr
-        if stream is None:
-            return
-        for raw in iter(stream.readline, b""):
-            line = raw.decode("utf-8", "replace").rstrip()
-            if line:
-                self._stderr = [*self._stderr[-20:], line]
-                logger.warning("worker %d (pid %d): %s", self.number, self.pid, line)
-
-    def _write(self, message: Dict[str, Any]) -> None:
-        stream = self._process.stdin
-        try:
-            if stream is None:
-                raise BrokenPipeError
-            stream.write(json.dumps(message).encode("utf-8") + b"\n")
-            stream.flush()
-        except (BrokenPipeError, ValueError, OSError) as error:
-            raise _WorkerDied(str(error)) from error
-
-    def _next(self, wait: float) -> Optional[Dict[str, Any]]:
-        """The next message of the worker, None when none arrives within ``wait`` seconds.
+    def take(self, wait: float) -> Optional[Worker]:
+        """An idle worker, None when none became free within ``wait`` seconds.
 
         Raises:
-            _WorkerDied: When the worker closed its end (it is gone).
+            _Closed: When the pool is closed before a worker is free.
         """
-        stream = self._process.stdout
-        if stream is None:
-            raise _WorkerDied("no pipe")
-        while b"\n" not in self._buffer:
-            if not self._poll.poll(max(wait, 0.0) * 1000.0):
-                return None
-            chunk = os.read(stream.fileno(), 65536)
-            if not chunk:
-                raise _WorkerDied("the worker closed its pipe")
-            self._buffer += chunk
-        line, self._buffer = self._buffer.split(b"\n", 1)
-        try:
-            message = json.loads(line)
-        except ValueError as error:
-            raise _WorkerDied(f"unreadable answer: {line[:80]!r}") from error
-        if not isinstance(message, dict):
-            raise _WorkerDied("unreadable answer")
-        return message
+        with self._lock:
+            if self._closed:
+                raise _Closed
+            if self._idle and not self._waiting:
+                return self._idle.popleft()
+            ticket = _Ticket()
+            self._waiting.append(ticket)
+        ticket.event.wait(max(wait, 0.0))
+        with self._lock:
+            if ticket.worker is None and ticket in self._waiting:
+                self._waiting.remove(ticket)
+            if ticket.worker is None and self._closed:
+                raise _Closed
+            return ticket.worker
 
-    def wait_ready(self, deadline: float) -> Dict[str, Any]:
-        """Wait until the worker has loaded its libraries and set its limits (at most until ``deadline``, monotonic).
-
-        Raises:
-            IsolationUnavailableError: When the worker does not come up, or cannot apply its limits.
-        """
-        while self.ready is None:
-            try:
-                message = self._next(min(1.0, deadline - time.monotonic()))
-            except _WorkerDied as error:
-                self._process.wait()
-                self._reader.join(timeout=2.0)
-                raise IsolationUnavailableError(f"a conversion worker did not start (exit {self._process.returncode}): "
-                                                f"{' | '.join(self._stderr)[-STDERR_TAIL:] or error}") from error
-            if message is None:
-                if time.monotonic() >= deadline:
-                    raise IsolationUnavailableError("a conversion worker was not ready in time")
-                continue
-            if "fatal" in message:
-                raise IsolationUnavailableError(f"a conversion worker cannot apply its limits: {message['fatal']}")
-            if "log" in message:
-                _relay(message["log"])
-            self.ready = message.get("ready")
-        return self.ready
-
-    def run(self, job: Dict[str, Any], data: Optional[bytes] = None) -> Tuple[Dict[str, Any], bool]:
-        """Have the worker convert one document. Returns the outcome and whether the worker can be used again.
-
-        Args:
-            job: ``id``, ``partial``, ``label`` and, unless ``data`` is given, the ``source`` path.
-            data: The document itself; it is handed over as a file in the worker's own directory.
-
-        Raises:
-            _WorkerDied: When the worker was already gone and never got the job.
-        """
-        started = time.monotonic()
-        limit, deadline = self._isolation.memory_bytes, self._isolation.deadline_seconds
-        if data is not None:
-            job = {**job, "source": str(self.folder / "input.svg")}
-            (self.folder / "input.svg").write_bytes(data)
-        self._write({**job, "log_level": _relay_level(), "log_disable": logging.root.manager.disable})
-        peak_data, next_check = 0, 0.0
-        while True:
-            elapsed = time.monotonic() - started
-            if elapsed >= deadline:
-                self.kill()
-                return Failure(ErrorCode.TIMEOUT, f"the conversion took more than {deadline:g} seconds and was stopped").outcome(), False
-            if elapsed >= next_check:
-                next_check = elapsed + self._isolation.poll_seconds
-                resident, held = _memory(self.pid)
-                peak_data = max(peak_data, held)
-                if resident > limit:
-                    self.kill()
-                    return Failure(ErrorCode.OUT_OF_MEMORY, f"the conversion needed more than {limit // 2**20} MiB of memory "
-                                                            "and was stopped").outcome(), False
-            try:
-                message = self._next(min(deadline - elapsed, self._isolation.poll_seconds))
-            except _WorkerDied:
-                return self._died(time.monotonic() - started, peak_data), False
-            if message is None:
-                continue
-            if "log" in message:
-                _relay(message["log"])
-            elif message.get("id") == job["id"] and isinstance(message.get("result"), dict):
-                resident, held = _memory(self.pid)
-                baseline = int((self.ready or {}).get("data_limit", limit)) - limit
-                reusable = (message["result"].get("code") != ErrorCode.OUT_OF_MEMORY.value
-                            and max(resident, held - baseline) <= self._isolation.recycle_bytes)
-                return message["result"], reusable
-
-    def _died(self, elapsed: float, peak_data: int) -> Dict[str, Any]:
-        """The outcome for a worker that ended without an answer: why is told from how it ended."""
-        self.kill()
-        status = self._process.returncode
-        allowance, deadline = self._isolation.memory_bytes, self._isolation.deadline_seconds
-        data_limit = int((self.ready or {}).get("data_limit", 0))
-        if status == -signal.SIGALRM or elapsed >= deadline:
-            return Failure(ErrorCode.TIMEOUT, f"the conversion took more than {deadline:g} seconds and was stopped").outcome()
-        if data_limit and peak_data >= data_limit - allowance // 5:
-            return Failure(ErrorCode.OUT_OF_MEMORY, f"the conversion needed more than {allowance // 2**20} MiB of memory "
-                                                    "and its process died").outcome()
-        return Failure(ErrorCode.CONVERSION_FAILED, f"the conversion process died (exit status {status}): "
-                                                    f"{' | '.join(self._stderr[-3:])[-300:]}").outcome()
-
-    def clear_folder(self) -> None:
-        """Remove whatever a conversion left in the worker's temporary directory."""
-        for item in os.scandir(self.folder):
-            if item.is_dir(follow_symlinks=False):
-                shutil.rmtree(item.path, ignore_errors=True)
+    def give(self, worker: Worker) -> bool:
+        """Hand a ready worker to the caller that waited longest, or keep it. False when the pool is closed."""
+        with self._lock:
+            if self._closed:
+                return False
+            if self._waiting:
+                ticket = self._waiting.popleft()
+                ticket.worker = worker
+                ticket.event.set()
             else:
-                Path(item.path).unlink(missing_ok=True)
+                self._idle.append(worker)
+            return True
 
-    def kill(self) -> None:
-        """End the process (and anything it started) and wait for it."""
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(self._process.pid, signal.SIGKILL)
-        self._process.wait()
-
-    def destroy(self) -> None:
-        """Kill the worker, close its pipes and remove its temporary directory."""
-        self.kill()
-        for stream in (self._process.stdin, self._process.stdout):
-            try:
-                if stream is not None:
-                    stream.close()
-            except OSError:
-                pass
-        self._reader.join(timeout=2.0)
-        if self._process.stderr is not None:
-            self._process.stderr.close()
-        shutil.rmtree(self.folder, ignore_errors=True)
-
-
-def _relay(record: Dict[str, Any]) -> None:
-    """Hand a worker's log record to the logger of the same name in this process."""
-    target = logging.getLogger(str(record.get("name") or __name__))
-    level = int(record.get("level", logging.INFO))
-    if target.isEnabledFor(level):
-        target.handle(logging.makeLogRecord({"name": target.name, "levelno": level, "levelname": logging.getLevelName(level),
-                                             "msg": str(record.get("message", ""))}))
+    def close(self) -> None:
+        """Wake everybody who waits."""
+        with self._lock:
+            self._closed = True
+            self._idle.clear()
+            for ticket in self._waiting:
+                ticket.event.set()
+            self._waiting.clear()
 
 
 class WorkerPool:
     """A fixed number of workers shared by any number of threads."""
 
     def __init__(self, config: ConverterConfig) -> None:
-        """Start the workers and wait until all are ready.
+        """Remove what dead pools left behind, start the workers and wait until all are ready.
 
         Raises:
             IsolationUnavailableError: When the platform cannot apply the limits or a worker does not start.
@@ -286,14 +122,15 @@ class WorkerPool:
         self._closed = False
         self._numbers = 0
         self._workers: Set[Worker] = set()
-        self._idle: "queue.Queue[Optional[Worker]]" = queue.Queue()
+        self._line = _Line()
         self._jobs = 0
+        worker_folders.sweep()
         try:
             started = [self._spawn() for _ in range(config.isolation.workers)]
             deadline = time.monotonic() + config.isolation.startup_seconds
             for worker in started:
                 worker.wait_ready(deadline)
-                self._idle.put(worker)
+                self._line.give(worker)
         except (IsolationUnavailableError, OSError) as error:
             self.close()
             raise IsolationUnavailableError(str(error)) from error
@@ -318,70 +155,108 @@ class WorkerPool:
         with self._lock:
             return sorted(worker.pid for worker in self._workers if worker.alive())
 
-    def run(self, job: Dict[str, Any], data: Optional[bytes] = None) -> Dict[str, Any]:
-        """Convert one document in a worker; blocks while all workers are busy. Never raises for a bad document.
+    def run(self, label: str, source: Source, deliver: Deliver, started: float) -> Dict[str, Any]:
+        """Convert one document in a worker and hand the package to ``deliver``. Never raises for a bad document.
 
         Args:
-            job: ``partial`` and ``label``, and the ``source`` path unless ``data`` is given.
-            data: The document itself when it is not a file.
+            label: What messages call the document.
+            source: The document.
+            deliver: Called with the path of the finished package while the worker's folder is still there.
+            started: When the caller asked (``time.monotonic()``); the deadline and the queue wait count from then.
         """
+        isolation = self._config.isolation
         if os.getpid() != self._owner:
             return Failure(ErrorCode.CONVERSION_FAILED, "this Converter was created in another process (before a fork); "
                                                         "create one Converter per process").outcome()
-        worker = self._idle.get()  # None: a slot whose worker could not be replaced yet
-        if self._closed:
-            self._idle.put(worker)
-            return Failure(ErrorCode.CONVERSION_FAILED, "the converter is closed").outcome()
-        with self._lock:
-            self._jobs += 1
-            job = {**job, "id": self._jobs}
-        reusable = False
-        outcome = Failure(ErrorCode.CONVERSION_FAILED, "no conversion process available").outcome()
-        try:
-            for _ in range(2):  # a worker that died while idle is replaced and the job tried once more
-                try:
-                    if worker is None or not worker.alive():
-                        if worker is not None:
-                            self._retire(worker)
-                        worker = None
-                        worker = self._spawn()
-                    worker.wait_ready(time.monotonic() + self._config.isolation.startup_seconds)  # a replacement may still be warming up
-                    outcome, reusable = worker.run(job, data)
-                    break
-                except (IsolationUnavailableError, OSError) as error:
-                    outcome = Failure(ErrorCode.CONVERSION_FAILED, f"no conversion process available: {error}").outcome()
-                    break
-                except _WorkerDied:
-                    continue
-            return outcome
-        finally:
-            self._release(worker, reusable)
+        closed = Failure(ErrorCode.CONVERSION_FAILED, "the converter is closed").outcome()
+        give_up = started + min(isolation.queue_seconds, isolation.deadline_seconds)
+        while True:
+            try:
+                worker = self._line.take(give_up - time.monotonic())
+            except _Closed:
+                return closed
+            queued = time.monotonic() - started
+            if worker is None:
+                return Failure(ErrorCode.BUSY, f"all {isolation.workers} conversion workers were busy for {queued:.1f} seconds "
+                                               "(queue_seconds); try again later").outcome()
+            if not worker.alive():  # it died while idle: no conversion is lost, the caller waits for the next one
+                self._release(worker, False)
+                continue
+            with self._lock:
+                self._jobs += 1
+                job = {"label": label, "id": self._jobs}
+            reusable = False
+            try:
+                outcome, reusable = worker.run(job, source, started, queued)
+                if outcome["ok"]:
+                    try:
+                        deliver(worker.result_path())
+                    except Failure as failure:
+                        outcome = failure.outcome()
+                return closed if self._closed and not outcome["ok"] else outcome
+            except WorkerDied:
+                continue  # it was gone before it got the job
+            finally:
+                self._release(worker, reusable)
 
-    def _release(self, worker: Optional[Worker], reusable: bool) -> None:
-        """Give the slot back: with the same worker, or with a new one that warms up while nobody waits for it."""
-        if worker is not None and reusable and not self._closed:
+    def _release(self, worker: Worker, reusable: bool) -> None:
+        """Give the slot back: with the same worker, or with a new one once that is ready."""
+        if reusable and not self._closed:
             worker.clear_folder()
-            self._idle.put(worker)
+            if self._line.give(worker):
+                return
+        self._retire(worker)
+        self._replace()
+
+    def _replace(self, delay: float = 0.0) -> None:
+        """Start a new worker for an emptied slot and hand it out when it is ready; try again when it does not start."""
+        if self._closed:
             return
+        worker: Optional[Worker] = None
+        try:
+            worker = self._spawn()  # at once: the pool always has its number of processes
+        except (OSError, IsolationUnavailableError) as error:
+            logger.error("cannot start a replacement conversion worker: %s", error)
+            delay = self._config.isolation.restart_seconds
+        threading.Thread(target=self._warm_up, args=(worker, delay), name="svgpptx-worker-start", daemon=True).start()
+
+    def _warm_up(self, worker: Optional[Worker], delay: float) -> None:
+        isolation = self._config.isolation
+        while not self._closed:
+            try:
+                if worker is None:
+                    if self._wait_closed(delay):
+                        return
+                    worker = self._spawn()
+                worker.wait_ready(time.monotonic() + isolation.startup_seconds)
+                if not self._line.give(worker):
+                    self._retire(worker)
+                return
+            except (OSError, IsolationUnavailableError) as error:
+                if self._closed:
+                    break
+                logger.error("a replacement conversion worker did not start: %s", error)
+                if worker is not None:
+                    self._retire(worker)
+                worker, delay = None, min(max(isolation.restart_seconds, delay * 2), isolation.startup_seconds)
         if worker is not None:
             self._retire(worker)
-        replacement: Optional[Worker] = None
-        if not self._closed:
-            try:
-                replacement = self._spawn()
-            except (OSError, IsolationUnavailableError) as error:
-                logger.error("cannot start a replacement conversion worker: %s", error)
-        self._idle.put(replacement)
+
+    def _wait_closed(self, seconds: float) -> bool:
+        """Sleep ``seconds``; True when the pool was closed meanwhile."""
+        end = time.monotonic() + seconds
+        while not self._closed and time.monotonic() < end:
+            time.sleep(min(0.1, max(0.0, end - time.monotonic())))
+        return self._closed
 
     def close(self) -> None:
-        """Kill every worker and remove their temporary directories; conversions under way end as failed."""
+        """Kill every worker and remove their folders; conversions under way and callers in the queue end as failed."""
         with self._lock:
             self._closed = True
             workers = list(self._workers)
             self._workers.clear()
+        self._line.close()
         if os.getpid() != self._owner:
             return  # a forked copy must not kill its parent's workers
         for worker in workers:
             worker.destroy()
-        for _ in range(len(workers) + 1):
-            self._idle.put(None)  # wake whoever waits for a worker

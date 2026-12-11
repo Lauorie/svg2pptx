@@ -8,10 +8,8 @@ from __future__ import annotations
 import logging
 import os
 import re
-import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import zipfile
@@ -20,13 +18,10 @@ from typing import Dict, Iterator, List, Set
 
 import pytest
 
-import svgpptx
 from conftest import slide_root, svg_document, text_of, text_shapes
+from isolation_helpers import GOOD, MIB, RECT, SOURCE, children_of, entries, fault
 from svgpptx import ConversionResult, ConversionWarning, Converter, ConverterConfig, ErrorCode, IsolationConfig, IsolationUnavailableError
 
-RECT = '<rect x="10" y="10" width="50" height="30" fill="#336699"/>'
-GOOD = svg_document(RECT)
-MIB = 1024 * 1024
 DEADLINE = 2.0
 GUID = re.compile(rb"\{[0-9A-Fa-f-]{36}\}")
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,49 +32,19 @@ def _stats(result: ConversionResult) -> Dict[str, object]:
     return {key: value for key, value in result.stats.items() if key != "pptx_bytes"}
 
 
-def fault(name: str) -> str:
-    return f"<!--FAULT:{name}-->" + GOOD
-
-
-def children_of(pid: int) -> Set[int]:
-    """Every live process whose parent is ``pid`` (from /proc)."""
-    found: Set[int] = set()
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            fields = (entry / "stat").read_text(encoding="ascii", errors="replace").rsplit(")", 1)[1].split()
-        except OSError:
-            continue
-        if int(fields[1]) == pid and fields[0] != "Z":
-            found.add(int(entry.name))
-    return found
-
-
-def temp_entries() -> Set[str]:
-    return {item.name for item in Path(tempfile.gettempdir()).iterdir() if item.name.startswith(("svgpptx_", "stray_"))}
-
-
-@pytest.fixture(scope="module")
-def faulty_python(tmp_path_factory: pytest.TempPathFactory) -> str:
-    """An 'interpreter' that starts the fault-injecting worker whatever it is asked to run."""
-    script = tmp_path_factory.mktemp("faulty") / "python"
-    script.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{ROOT / "tests" / "isolation_faults.py"}"\n', encoding="ascii")
-    script.chmod(script.stat().st_mode | stat.S_IXUSR)
-    return str(script)
-
-
 @pytest.fixture()
-def faulty(faulty_python: str) -> Iterator[Converter]:
-    """One worker with a 2 s deadline and a 300 MiB allowance."""
+def faulty(faulty_python: str, private_tmp: Path) -> Iterator[Converter]:
+    """One worker with a 2 s deadline and a 300 MiB allowance, in a temporary directory of the test's own."""
     isolation = IsolationConfig(workers=1, deadline_seconds=DEADLINE, memory_bytes=300 * MIB, python=faulty_python)
     with Converter(ConverterConfig(isolation=isolation)) as converter:
         yield converter
 
 
 @pytest.mark.parametrize("name", ["sleep", "spin", "litter"])
-def test_a_conversion_past_the_deadline_is_killed_and_the_next_one_works(faulty: Converter, tmp_path: Path, name: str) -> None:
-    before, (old,) = temp_entries(), faulty.worker_pids()
+def test_a_conversion_past_the_deadline_is_killed_and_the_next_one_works(faulty: Converter, tmp_path: Path, private_tmp: Path,
+                                                                           name: str) -> None:
+    (old,) = faulty.worker_pids()
+    (folder,) = entries(private_tmp)
     started = time.monotonic()
     result = faulty.convert_text(fault(name), tmp_path / "out" / "a.pptx")
     elapsed = time.monotonic() - started
@@ -92,8 +57,9 @@ def test_a_conversion_past_the_deadline_is_killed_and_the_next_one_works(faulty:
     assert [item.name for item in (tmp_path / "out").iterdir()] == ["b.pptx"]
     (new,) = faulty.worker_pids()
     assert new != old
-    assert temp_entries() - before == {name for name in temp_entries() - before if name.startswith("svgpptx_worker_")}
-    assert len({name for name in temp_entries() if name.startswith("svgpptx_worker_")} - before) <= 1
+    (replacement,) = entries(private_tmp)
+    assert replacement.startswith("svgpptx_worker_") and replacement != folder, "the killed worker's folder is gone with all it held"
+    assert entries(private_tmp / replacement) == [".owner"]
 
 
 def test_a_conversion_that_keeps_allocating_is_killed_at_the_memory_limit(faulty: Converter, tmp_path: Path) -> None:
@@ -148,16 +114,16 @@ def test_what_the_worker_logs_and_prints_reaches_the_loggers_of_the_parent(fault
     assert any("raw bytes on descriptor 1" in message for message in printed)
 
 
-def test_close_leaves_no_process_and_no_directory(faulty_python: str, tmp_path: Path) -> None:
-    before_children, before_temp = children_of(os.getpid()), temp_entries()
+def test_close_leaves_no_process_and_no_directory(faulty_python: str, tmp_path: Path, private_tmp: Path) -> None:
+    before_children = children_of(os.getpid())
     converter = Converter(ConverterConfig(isolation=IsolationConfig(workers=3, python=faulty_python)))
     pids = converter.worker_pids()
     assert len(pids) == 3 and set(pids) <= children_of(os.getpid())
-    assert len(temp_entries() - before_temp) == 3
+    assert len(entries(private_tmp)) == 3
     assert converter.convert_text(GOOD, tmp_path / "a.pptx").ok
     converter.close()
     assert children_of(os.getpid()) == before_children
-    assert temp_entries() == before_temp
+    assert entries(private_tmp) == []
     after = converter.convert_text(GOOD, tmp_path / "b.pptx")
     assert (after.ok, after.error_code) == (False, ErrorCode.CONVERSION_FAILED) and "closed" in (after.error_message or "")
     converter.close()  # a second close is harmless
@@ -205,12 +171,13 @@ def test_a_stuck_conversion_does_not_hold_up_the_other_worker(faulty_python: str
         stuck.join(timeout=10)
 
 
-def test_limits_that_cannot_be_applied_fail_loudly_at_construction(faulty_python: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    before, children = temp_entries(), children_of(os.getpid())
+def test_limits_that_cannot_be_applied_fail_loudly_at_construction(faulty_python: str, private_tmp: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    children = children_of(os.getpid())
     monkeypatch.setenv("SVGPPTX_TEST_NO_RLIMIT", "1")
     with pytest.raises(IsolationUnavailableError, match="limit"):
         Converter(ConverterConfig(isolation=IsolationConfig(workers=2, python=faulty_python)))
-    assert temp_entries() == before and children_of(os.getpid()) == children  # nothing half-started is left
+    assert entries(private_tmp) == [] and children_of(os.getpid()) == children  # nothing half-started is left
     with pytest.raises(IsolationUnavailableError):
         Converter(ConverterConfig(isolation=IsolationConfig(python="/nonexistent/python")))
     monkeypatch.setattr(sys, "platform", "win32")
@@ -222,7 +189,7 @@ def test_the_workers_end_when_their_parent_is_killed(tmp_path: Path) -> None:
     script = ("import os, sys\nfrom svgpptx import Converter\nconverter = Converter()\n"
               "print(*converter.worker_pids(), flush=True)\nos.kill(os.getpid(), 9)\n")
     done = subprocess.run([sys.executable, "-c", script], check=False, capture_output=True, text=True, timeout=120,
-                          env={**os.environ, "PYTHONPATH": str(Path(svgpptx.__file__).resolve().parents[1]), "TMPDIR": str(tmp_path)})
+                          env={**os.environ, "PYTHONPATH": str(SOURCE), "TMPDIR": str(tmp_path)})
     pids = [int(word) for word in done.stdout.split()]
     assert len(pids) == 2 and done.returncode == -9
     deadline = time.monotonic() + 5.0

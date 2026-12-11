@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import io
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Callable, Iterator, List, Tuple
@@ -98,3 +99,19 @@ def convert(converter: Converter, tmp_path: Path) -> Callable[..., Converted]:
         assert result.ok, result.error_message
         return result, slide_root(target)
     return run
+
+
+@pytest.fixture()
+def private_tmp(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A temporary directory of the test's own: whatever a converter made in this test leaves behind is found here."""
+    folder = tmp_path_factory.mktemp("private_tmp")
+    monkeypatch.setenv("TMPDIR", str(folder))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    return folder
+
+
+@pytest.fixture(scope="session")
+def faulty_python(tmp_path_factory: pytest.TempPathFactory) -> str:
+    """An 'interpreter' that starts the fault-injecting worker (``isolation_faults``) whatever it is asked to run."""
+    from isolation_helpers import write_wrapper  # noqa: PLC0415 - imports this module
+    return write_wrapper(tmp_path_factory.mktemp("faulty") / "python")

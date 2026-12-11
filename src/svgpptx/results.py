@@ -9,7 +9,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 class ErrorCode(str, Enum):
     """Why a conversion produced no PPTX."""
 
-    INPUT_NOT_FOUND = "input_not_found"        # the SVG file is missing or unreadable
+    INPUT_NOT_FOUND = "input_not_found"        # the SVG file is missing, unreadable, or not a regular file
     INPUT_TOO_LARGE = "input_too_large"        # larger than ``max_svg_bytes``, or more markup than ``max_markup_bytes``
     NOT_UTF8 = "not_utf8"                      # the SVG is not UTF-8 text
     INVALID_SVG = "invalid_svg"                # not an SVG document at all
@@ -17,7 +17,8 @@ class ErrorCode(str, Enum):
     TOO_COMPLEX = "too_complex"                # more work than can be done in reasonable time (see ``complexity``)
     NESTING_TOO_DEEP = "nesting_too_deep"      # elements nest too deeply (see ``nesting``)
     OUTPUT_NOT_WRITABLE = "output_not_writable"  # the target directory cannot be created or written
-    TIMEOUT = "timeout"                        # the conversion ran past ``IsolationConfig.deadline_seconds`` and was killed
+    BUSY = "busy"                              # no worker became free within ``IsolationConfig.queue_seconds``: try again later
+    TIMEOUT = "timeout"                        # no answer ``IsolationConfig.deadline_seconds`` after the call: the conversion was killed
     OUT_OF_MEMORY = "out_of_memory"            # the conversion needed more than ``IsolationConfig.memory_bytes`` and was killed
     CONVERSION_FAILED = "conversion_failed"    # the converter itself failed; see the message
 

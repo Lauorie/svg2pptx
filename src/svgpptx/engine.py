@@ -2,7 +2,9 @@
 
 ``Converter`` calls an ``Engine`` either in a worker process (``worker``, the default) or directly
 (``IsolationConfig(enabled=False)``). The engine never touches the target itself: it writes the package to the
-``partial`` path it is given, and the caller moves that into place.
+``partial`` path it is given (a file in a private folder), and the caller moves that into place (``placing``).
+It checks the size and the markup of the bytes it is given itself: whatever was checked before, on whatever
+copy, these are the bytes that are converted.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ from .external_resources import private_font_cache
 from .lenient import InvalidSvgError
 from .nesting import NestingTooDeepError
 from .package import read_slide, repair_package, summarize
+from .precheck import markup_refusal
 from .prepare import PrepareStats, prepare_svg
 from .results import ConversionWarning, ErrorCode, Failure
 from .slide_fixes import PROBE_SVG, ConverterQuirks, detect_quirks
@@ -113,7 +116,10 @@ class Engine:
 
     def _prepare(self, data: bytes, label: str) -> Tuple[str, PrepareStats]:
         if len(data) > self._config.max_svg_bytes:
-            raise Failure(ErrorCode.INPUT_TOO_LARGE, f"the SVG is {len(data)} bytes, over the limit of {self._config.max_svg_bytes}")
+            raise Failure(ErrorCode.INPUT_TOO_LARGE, f"the SVG is {len(data)} bytes, over the limit of {self._config.max_svg_bytes} (max_svg_bytes)")
+        refusal = markup_refusal((data,), self._config.limits.max_markup_bytes)
+        if refusal is not None:
+            raise refusal
         try:
             svg_text = data.decode("utf-8-sig")
         except UnicodeDecodeError as error:

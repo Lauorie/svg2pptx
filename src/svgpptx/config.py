@@ -11,26 +11,33 @@ from .limits import Limits
 class IsolationConfig:
     """How conversions are kept from harming the process that asks for them (see ``isolation``).
 
-    Every conversion runs in one of ``workers`` pre-started child processes. A conversion that runs longer than
-    ``deadline_seconds`` or needs more memory than ``memory_bytes`` is killed with its process, the caller gets
-    ``ErrorCode.TIMEOUT`` / ``ErrorCode.OUT_OF_MEMORY``, and a fresh process takes its place. The defaults leave
+    Every conversion runs in one of ``workers`` pre-started child processes. A call that has no answer
+    ``deadline_seconds`` after it was made (waiting for a free worker included), or whose conversion needs more
+    memory than ``memory_bytes``, has its worker killed, the caller gets ``ErrorCode.TIMEOUT`` /
+    ``ErrorCode.OUT_OF_MEMORY``, and a fresh process takes its place. A call that gets no worker within
+    ``queue_seconds`` ends with ``ErrorCode.BUSY``. The defaults leave
     the slowest and the hungriest real document more than five times their need (measured over the 50 development
     files: 2.6 s; 256 MB in a fresh worker, 310 MB in one that has converted the others before).
     """
 
     enabled: bool = True              # False converts inside the calling process, one at a time and WITHOUT limits
     workers: int = 2                  # child processes, which is also how many conversions run at the same time
-    deadline_seconds: float = 30.0    # wall-clock limit of one conversion
+    deadline_seconds: float = 30.0    # wall-clock limit of one call: waiting for a worker and converting
+    queue_seconds: float = 10.0       # a caller that has no worker after this long is told ``busy``
     memory_bytes: int = 2048 * 1024 * 1024   # resident memory one conversion's process may reach
     recycle_bytes: int = 384 * 1024 * 1024   # a worker still holding more than this after a conversion is replaced
     startup_seconds: float = 120.0    # a worker that is not ready (libraries loaded, probe converted) by then failed to start
     poll_seconds: float = 0.05        # how often the memory of a busy worker is read
-    kill_grace_seconds: float = 5.0   # a worker kills itself this long after the deadline should its parent be gone
+    kill_grace_seconds: float = 5.0   # a worker stuck in native code is ended by the kernel this long after the deadline should its parent be gone
+    restart_seconds: float = 1.0      # after a replacement worker failed to start: the wait before the next try (doubling)
+    max_message_bytes: int = 4 * 1024 * 1024   # a longer line from a worker (results are a few kilobytes) ends that worker
     python: Optional[str] = None      # the interpreter of the workers; None is ``sys.executable``
 
     def __post_init__(self) -> None:
         if self.workers < 1 or self.deadline_seconds <= 0 or self.memory_bytes <= 0 or self.poll_seconds <= 0:
             raise ValueError("workers, deadline_seconds, memory_bytes and poll_seconds must be positive")
+        if self.queue_seconds < 0 or self.restart_seconds <= 0 or self.max_message_bytes < 65536:
+            raise ValueError("queue_seconds must not be negative, restart_seconds positive, max_message_bytes at least 65536")
 
 
 @dataclass(frozen=True)

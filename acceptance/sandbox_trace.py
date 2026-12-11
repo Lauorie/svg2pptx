@@ -30,7 +30,8 @@ OPEN_CALLS = {"open", "openat", "openat2"}
 WRITE_FLAGS = ("O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC", "O_APPEND")
 NETWORK_CALLS = {"connect", "bind", "sendto", "sendmsg", "listen", "accept", "accept4"}
 HARMLESS_WRITES = ("/dev/null", "/dev/tty")
-WORKER_MEMORY = re.compile(r"^/proc/\d+/statm$")   # the converter reads the memory use of its own worker processes
+WORKER_MEMORY = re.compile(r"^/proc/\d+/statm?$")   # the converter reads the memory use of its own worker processes, and when the owner of a worker folder started
+UNNAMED_FILE = re.compile(r"^/proc/self/fd/\d+$")   # the source of the linkat() that names the finished package (``placing``): not written to
 SYSTEM_READS = ("/usr/lib", "/lib", "/usr/share/fonts", "/usr/local/share/fonts", "/usr/share/locale", "/usr/share/zoneinfo",
                 "/usr/share/fontconfig", "/etc/fonts", "/etc/ld.so.cache", "/etc/localtime", "/proc/self", "/proc/meminfo",
                 "/proc/cpuinfo", "/sys/devices/system/cpu", "/sys/fs/cgroup", "/dev/urandom", "/dev/null", "/var/cache/fontconfig",
@@ -127,7 +128,8 @@ def parse_trace(lines: Sequence[str], cwd: Path, write_roots: Sequence[str],
                   and not WORKER_MEMORY.match(path)):
                 reads.append(path)
         elif call in WRITE_CALLS:
-            writes.extend(f"{call} {path}" for path in names if not _within(path, write_roots))
+            writes.extend(f"{call} {path}" for path in names
+                          if not _within(path, write_roots) and not (call == "linkat" and UNNAMED_FILE.match(path)))
     return sorted(set(writes)), sorted(set(reads)), sorted(set(network))
 
 

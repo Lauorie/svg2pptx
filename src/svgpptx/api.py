@@ -9,12 +9,16 @@
 Converting never raises for a bad input: every outcome is a ``ConversionResult``. Each conversion runs in a
 worker process under a time and a memory limit (``isolation``); a converter may be shared between threads, and
 as many conversions run at once as it has workers. Call ``close()`` (or use ``with``) to stop the workers.
+
+The input is opened once and checked; the worker gets a private copy made from that same open file, and checks
+it again where it converts it. The package is written in the worker's private folder and moved to the target in
+one step by this process (``placing``), so nothing half-written ever stands beside the target.
 """
 from __future__ import annotations
 
 import logging
 import os
-import secrets
+import tempfile
 import threading
 import time
 import weakref
@@ -23,12 +27,14 @@ from types import MappingProxyType, TracebackType
 from typing import Any, Dict, Iterable, Optional, Type
 
 from .config import ConverterConfig, IsolationConfig
-from .engine import Engine, side_files
+from .engine import Engine
 from .isolation import IsolationUnavailableError, WorkerPool
 from .limits import Limits
-from .precheck import markup_bytes, read_chunks
+from .placing import Source, open_regular, place
+from .precheck import markup_refusal
 from .results import ConversionResult, ConversionWarning, ErrorCode, Failure
 from .slide_fixes import ConverterQuirks
+from .worker_folders import RESULT_NAME
 
 __all__ = ["ConversionResult", "ConversionWarning", "Converter", "ConverterConfig", "ErrorCode", "IsolationConfig",
            "IsolationUnavailableError", "Limits"]
@@ -83,15 +89,22 @@ class Converter:
         started = time.monotonic()
         name, source = svg.stem, str(svg)
         try:
-            try:
-                self._check_size(svg.stat().st_size)
-                self._check_markup(read_chunks(svg))
-                data = svg.read_bytes() if self._pool is None else None
-            except OSError as error:
-                raise Failure(ErrorCode.INPUT_NOT_FOUND, f"cannot read {svg}: {error}") from error
+            descriptor = open_regular(svg)
         except Failure as failure:
             return self._failed(name, source, target, started, failure.outcome())
-        return self._run(data, os.path.abspath(svg), target, name, source, started)
+        try:
+            document = Source(limit=self._config.max_svg_bytes, descriptor=descriptor, label=source)
+            try:
+                self._check_size(os.fstat(descriptor).st_size)
+                self._check_markup(document.chunks())
+            except OSError as error:
+                return self._failed(name, source, target, started,
+                                    Failure(ErrorCode.INPUT_NOT_FOUND, f"cannot read {svg}: {error}").outcome())
+            except Failure as failure:
+                return self._failed(name, source, target, started, failure.outcome())
+            return self._run(document, target, name, source, started)
+        finally:
+            os.close(descriptor)
 
     def convert_text(self, svg_text: str, target: Path, name: Optional[str] = None) -> ConversionResult:
         """Convert SVG markup to ``target``; ``name`` (default: the target's stem) labels the record."""
@@ -107,18 +120,17 @@ class Converter:
             self._check_markup((data,))
         except Failure as failure:
             return self._failed(label, None, target, started, failure.outcome())
-        return self._run(data, None, target, label, None, started)
+        return self._run(Source(limit=self._config.max_svg_bytes, data=data, label=label), target, label, None, started)
 
     def _check_size(self, size: int) -> None:
         if size > self._config.max_svg_bytes:
-            raise Failure(ErrorCode.INPUT_TOO_LARGE, f"the SVG is {size} bytes, over the limit of {self._config.max_svg_bytes}")
+            raise Failure(ErrorCode.INPUT_TOO_LARGE, f"the SVG is {size} bytes, over the limit of {self._config.max_svg_bytes} (max_svg_bytes)")
 
     def _check_markup(self, chunks: Iterable[bytes]) -> None:
         """Refuse a document with more markup than any drawing needs, before anything parses it (``precheck``)."""
-        limit = self._config.limits.max_markup_bytes
-        if markup_bytes(chunks, limit) > limit:
-            raise Failure(ErrorCode.INPUT_TOO_LARGE, f"the SVG has more than {limit} bytes of markup (not counting embedded "
-                                                     "data: URIs); no drawing needs that much")
+        refusal = markup_refusal(chunks, self._config.limits.max_markup_bytes)
+        if refusal is not None:
+            raise refusal
 
     def _failed(self, name: str, source: Optional[str], target: Path, started: float, outcome: Dict[str, Any]) -> ConversionResult:
         code = ErrorCode(outcome["code"])
@@ -127,32 +139,15 @@ class Converter:
                                 seconds=round(time.monotonic() - started, 2), error_code=code,
                                 error_message=str(outcome["message"])[:500])
 
-    def _run(self, data: Optional[bytes], path: Optional[str], target: Path, name: str, source: Optional[str],
-             started: float) -> ConversionResult:
-        """Convert ``data`` (or the file at ``path``) beside the target and move the finished package into place."""
-        place = Path(os.path.abspath(target))  # a worker has its own working directory
-        partial = place.with_name(f".{place.stem}.{secrets.token_hex(8)}.partial.pptx")
+    def _run(self, document: Source, target: Path, name: str, source: Optional[str], started: float) -> ConversionResult:
+        """Convert ``document`` in a private folder and move the finished package onto the target."""
+        destination = Path(os.path.abspath(target))  # a worker has its own working directory
+        mode = 0o666 & ~self._umask  # the package is created private to the owner
         label = source or name
-        try:
-            if self._pool is not None:
-                job = {"partial": str(partial), "label": label, **({"source": path} if data is None else {})}
-                outcome = self._pool.run(job, data)
-            else:
-                assert self._engine is not None and data is not None
-                with self._lock:  # svg2ooxml's exporter is not known to be thread-safe
-                    outcome = self._engine.convert(data, partial, label)
-            if outcome["ok"]:
-                try:
-                    os.chmod(partial, 0o666 & ~self._umask)  # the package is created private to the owner
-                    partial.replace(place)
-                except OSError as error:
-                    outcome = Failure(ErrorCode.OUTPUT_NOT_WRITABLE, f"cannot write {target}: {error}").outcome()
-        finally:
-            for leftover in side_files(partial):  # also what a killed worker left beside the target
-                try:
-                    leftover.unlink(missing_ok=True)
-                except OSError:
-                    logger.warning("cannot remove %s", leftover)
+        if self._pool is not None:
+            outcome = self._pool.run(label, document, lambda package: place(package, destination, mode), started)
+        else:
+            outcome = self._in_process(document, destination, mode, label)
         if not outcome["ok"]:
             return self._failed(name, source, target, started, outcome)
         stats = outcome["stats"]
@@ -162,6 +157,20 @@ class Converter:
         return ConversionResult(name=name, source=source, target=str(target), ok=True, seconds=seconds,
                                 warnings=tuple(ConversionWarning(value) for value in outcome["warnings"]),
                                 stats=MappingProxyType(dict(stats)))
+
+    def _in_process(self, document: Source, destination: Path, mode: int, label: str) -> Dict[str, Any]:
+        """Convert in this process (isolation switched off): the same steps, without the limits."""
+        assert self._engine is not None
+        try:
+            data = document.read()
+            with tempfile.TemporaryDirectory(prefix="svgpptx_inprocess_") as folder:
+                with self._lock:  # svg2ooxml's exporter is not known to be thread-safe
+                    outcome = self._engine.convert(data, Path(folder) / RESULT_NAME, label)
+                if outcome["ok"]:
+                    place(Path(folder) / RESULT_NAME, destination, mode)
+        except Failure as failure:
+            return failure.outcome()
+        return outcome
 
 
 def _umask() -> int:
