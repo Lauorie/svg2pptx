@@ -13,8 +13,8 @@ from typing import List, Tuple
 from lxml import etree
 
 from .text_fonts import east_asian_face, inherited
-from .text_marks import EMPTY_PARAGRAPH, EMPTY_RUN, RESERVED, ParagraphPlan, Plan, PlanTable, RunPlan
-from .text_tree import Slot, positions_glyphs, slots, texts
+from .text_marks import EMPTY_PARAGRAPH, EMPTY_RUN, RESERVED, ParagraphPlan, Plan, PlanTable, RunPlan, protect
+from .text_tree import XML_SPACE, Slot, positions_glyphs, slots, texts
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +62,16 @@ def encode_texts(root: etree._Element) -> EncodeStats:
             continue
         filled: List[Tuple[Slot, RunPlan]] = [(slot, run_plan(slot)) for slot in slots(text) if slot.characters]
         paragraph = paragraph_plan(text)
-        if not filled or (paragraph == EMPTY_PARAGRAPH and all(plan == EMPTY_RUN for _, plan in filled)):
-            continue
+        plain = paragraph == EMPTY_PARAGRAPH and all(plan == EMPTY_RUN for _, plan in filled)
+        changed = False
         for index, (slot, plan) in enumerate(filled):
-            slot.write(table.mark(plan, paragraph if index == 0 else EMPTY_PARAGRAPH) + slot.characters)
+            mark = "" if plain else table.mark(plan, paragraph if index == 0 else EMPTY_PARAGRAPH)
+            characters = mark + protect(slot.characters)  # the white space is final (``text_space``): the converter must not touch it
+            changed = changed or characters != slot.characters
+            slot.write(characters)
             planned += plan != EMPTY_RUN
-        marked += 1
+        for node in text.iter():
+            node.attrib.pop(XML_SPACE, None)  # nothing is left for the converter to preserve or collapse
+        marked += changed
     logger.debug("text marks: %d texts, %d runs with a plan", marked, planned)
     return EncodeStats(marked, planned, table.plans if marked else ())

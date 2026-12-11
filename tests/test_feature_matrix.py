@@ -47,8 +47,6 @@ LEGACY_TOO_WEAK: Mapping[str, tuple[str, str]] = MappingProxyType({
         ("text.baseline-shift", "baseline sign only; no value, run size or box position"),
     "tests/test_text.py::test_dx_gap_keeps_the_words_apart_in_one_box":
         ("text.tspan-positioning", "characters only; the dx offset is not measured"),
-    "tests/test_text.py::test_space_after_an_inline_span_survives_indented_source":
-        ("text.whitespace-collapse", "characters of one case only; the box position and size are not asserted"),
     "tests/test_bitmaps.py::test_transparency_of_an_embedded_png_is_kept":
         ("bitmaps.transparency", "reads only ppt/media (stored mode, one alpha pixel); the picture on the slide is never asserted"),
     "tests/test_bitmaps.py::test_slice_fitting_crops_the_bitmap_to_the_box":
@@ -75,10 +73,6 @@ LEGACY_TOO_WEAK: Mapping[str, tuple[str, str]] = MappingProxyType({
         ("parsing.broken-attributes", "unit test of the parser; no DrawingML"),
     "tests/test_units.py::test_lenient_parse_keeps_element_and_attribute_case":
         ("parsing.broken-attributes", "unit test of the parser; no DrawingML"),
-    "tests/test_units.py::test_whitespace_is_collapsed_and_trimmed_like_svg_renders_it":
-        ("text.whitespace-collapse", "unit test of the rewrite step; no DrawingML"),
-    "tests/test_units.py::test_preserved_whitespace_is_left_alone":
-        ("text.xml-space-preserve", "unit test of the rewrite step; no DrawingML"),
 })
 
 

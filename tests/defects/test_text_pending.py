@@ -88,12 +88,6 @@ def test_baseline_shift_in_em(convert: Convert) -> None:
 
 # --- text.tspan-positioning -------------------------------------------------------------------------
 
-@d("dx on an inline tspan: 5 no-break spaces are written but svg2ooxml collapses them to one (30 px gap becomes about 5.6 px)")
-def test_inline_dx_gap_keeps_its_width(convert: Convert) -> None:
-    box = only_box(convert(text("", 'AB<tspan dx="30">CD</tspan>'))[1])
-    gap = box.runs[1].text[: len(box.runs[1].text) - 2]  # characters in front of "CD"
-    assert len(gap) * 0.278 * 20 == pytest.approx(30, abs=6)  # a space is 0.278 em wide in Arial
-
 
 @d("text-anchor=middle is ignored for per-glyph x lists: every glyph box starts at its x instead of being centred on it")
 def test_x_list_with_middle_anchor_centres_each_glyph(convert: Convert) -> None:
@@ -247,30 +241,11 @@ def test_text_on_a_path_is_placed_on_the_path(convert: Convert) -> None:
 
 # --- text.whitespace-collapse -----------------------------------------------------------------------
 
-@d("the space after a tspan that itself contains a tspan is deleted (normalise_whitespace reads the outer tail before the inner text)")
-@pytest.mark.parametrize("content,expected", [
-    ('Pre <tspan font-size="30">mid <tspan font-size="10">inner</tspan> back</tspan> post', "Pre mid inner back post"),
-    ('<tspan>mid <tspan font-weight="bold">inner</tspan></tspan> post', "mid inner post"),
-])
-def test_space_after_a_nested_tspan_survives(convert: Convert, content: str, expected: str) -> None:
-    assert only_box(convert(text("", content))[1]).text == expected
-
 
 # --- text.xml-space-preserve ------------------------------------------------------------------------
 
-@d("a newline inside xml:space=preserve text becomes a line break (a second line); SVG turns it into one space")
-def test_preserved_newline_is_a_space(convert: Convert) -> None:
-    box = only_box(convert(text('xml:space="preserve"', "a   b\n   c  "))[1])
-    assert box.lines == 1
-    assert box.text == "a   b    c  "
-
 
 # --- text.white-space-css ---------------------------------------------------------------------------
-
-@d("white-space:pre / pre-wrap do not keep runs of spaces (SVG 2; Chromium honours them)")
-@pytest.mark.parametrize("value", ["pre", "pre-wrap"])
-def test_css_white_space_preserves_spaces(convert: Convert, value: str) -> None:
-    assert only_box(convert(text(f'style="white-space:{value}"', "a   b  c"))[1]).text == "a   b  c"
 
 
 # --- text.text-transform ----------------------------------------------------------------------------
@@ -310,11 +285,6 @@ def test_fill_rgba_alpha_on_text(convert: Convert) -> None:
 
 # --- text.characters-alphabetic ---------------------------------------------------------------------
 
-@d("U+00A0 / U+2003 / U+2009 are collapsed into a single ordinary space (SVG keeps each as a character)")
-@pytest.mark.parametrize("text_in", ["A   B", "A  B", "1 000"])
-def test_no_break_and_unicode_spaces_are_kept(convert: Convert, text_in: str) -> None:
-    assert only_box(convert(f'<text x="10" y="50" font-size="20">{text_in}</text>')[1]).text == text_in
-
 
 # --- text.cjk ---------------------------------------------------------------------------------------
 
@@ -347,10 +317,6 @@ def test_text_in_a_group_instantiated_by_use(convert: Convert) -> None:
     body = '<defs><g id="gg"><text x="10" y="50" font-size="20">Used</text></g></defs><use href="#gg" x="30" y="40"/>'
     assert [box.text for box in boxes(convert(body)[1])] == ["Used"]
 
-
-@d("<title>/<desc> inside a text are drawn as text runs ('tipAbcd')")
-def test_title_and_desc_inside_text_are_not_drawn(convert: Convert) -> None:
-    assert only_box(convert('<text x="10" y="50" font-size="20"><title>tip</title>Abc<desc>d</desc></text>')[1]).text == "Abc"
 
 
 @d("visibility=hidden / display=none on a text still draws it")

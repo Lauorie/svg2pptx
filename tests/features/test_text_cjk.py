@@ -104,7 +104,7 @@ def test_a_latin_text_is_untouched(convert: Convert) -> None:
     result, root = convert(text('font-family="Arial"', "Only Latin 123"))
     run = only_box(root).runs[0]
     assert (run.latin, run.east_asian) == ("Arial", None)
-    assert (result.stats["east_asian_runs"], result.stats["text_runs_decoded"]) == (0, 0)
+    assert (result.stats["east_asian_runs"], result.stats["text_runs_planned"]) == (0, 0)
 
 
 def test_stacked_cjk_lines_each_name_the_face(convert: Convert) -> None:

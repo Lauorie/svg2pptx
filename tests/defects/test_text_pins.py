@@ -218,31 +218,9 @@ def test_text_on_a_path_keeps_its_characters(convert: Convert) -> None:
 
 # --- text.whitespace-collapse / text.xml-space-preserve ---------------------------------------------
 
-@pytest.mark.parametrize("source,shown", [
-    ("a   b\n   c  ", "a b c"), ("  lead   trail  ", "lead trail"), ("a\tb", "a b"), ("\n  indented\n  ", "indented"),
-    ("one\r\ntwo", "one two"),
-])
-def test_default_white_space_is_collapsed_and_trimmed(convert: Convert, source: str, shown: str) -> None:
-    assert only_box(convert(text(content=source))[1]).text == shown
 
 
-def test_the_space_between_an_inline_tspan_and_its_neighbours_is_kept_over_indented_source(convert: Convert) -> None:
-    body = '<text x="10" y="50" font-size="20">\n    Reasoning:\n    <tspan font-weight="bold">Let me</tspan>\n    think\n  </text>'
-    assert only_box(convert(body)[1]).text == "Reasoning: Let me think"
 
-
-@pytest.mark.parametrize("source", ["  lead   trail  ", "a   b", "x   y"])
-def test_xml_space_preserve_keeps_every_space_on_one_line(convert: Convert, source: str) -> None:
-    box = only_box(convert(text('xml:space="preserve"', source))[1])
-    assert (box.text, box.lines) == (source, 1)
-
-
-def test_xml_space_default_collapses_again(convert: Convert) -> None:
-    assert only_box(convert(text('xml:space="default"', "  lead   trail  "))[1]).text == "lead trail"
-
-
-def test_white_space_nowrap_changes_nothing(convert: Convert) -> None:
-    assert only_box(convert(text('style="white-space:nowrap"', "a   b  c"))[1]).text == "a b c"
 
 
 # --- text.fill-and-stroke ---------------------------------------------------------------------------
@@ -282,22 +260,6 @@ def test_stroke_none_on_a_tspan_removes_the_outline_of_that_run(convert: Convert
 
 # --- text.characters-alphabetic / text.cjk / text.private-use ---------------------------------------
 
-@pytest.mark.parametrize("sample", [
-    "The quick brown fox 0123456789 !\"#$%'()*+,-./:;=?@[]^_`{|}~",
-    "ÀÉÎÕÜ ñ ß ÿ ¿ ¡ « » ½ ± ×", "Łódź Žižek œ Ǆ ő ă ș", "ΑΒΓ αβγ ΩΨ ώ", "ДЖЗ дж Ёё ы", "— – “quoted” ‘s’ … • ‰ € £ ¥ ′ ″",
-])
-def test_alphabetic_scripts_and_punctuation_reach_the_slide(convert: Convert, sample: str) -> None:
-    assert only_box(convert(text(content=escape(sample)))[1]).text == sample
-
-
-def test_xml_escapes_and_cdata_and_character_references(convert: Convert) -> None:
-    assert only_box(convert(text(content="A &amp; B &lt; C &gt; D &quot;q&quot; &#233; &#x4E2D;"))[1]).text == 'A & B < C > D "q" é 中'
-    assert only_box(convert(text(content="<![CDATA[x < y && z]]>"))[1]).text == "x < y && z"
-
-
-def test_a_zero_width_space_is_kept(convert: Convert) -> None:
-    assert only_box(convert(text(content="A\u200bB"))[1]).text == "A\u200bB"
-
 
 
 
@@ -306,40 +268,9 @@ def test_other_private_use_characters_are_kept(convert: Convert) -> None:
         assert only_box(convert(text(content=sample))[1]).text == sample
 
 
-@pytest.mark.parametrize("prefix", ["﻿", "﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?>"])
-def test_a_string_starting_with_a_byte_order_mark_converts_with_all_its_text(converter: Converter, tmp_path: Path, prefix: str) -> None:
-    target = tmp_path / "o.pptx"
-    result = converter.convert_text(prefix + svg_document(text(content="After the BOM")), target)
-    assert result.ok, result.error_message
-    assert [b.text for b in boxes(slide_root(target))] == ["After the BOM"]
 
-
-def test_a_file_starting_with_a_byte_order_mark_converts_too(converter: Converter, tmp_path: Path) -> None:
-    source = tmp_path / "bom.svg"
-    source.write_bytes(b"\xef\xbb\xbf" + svg_document(text(content="From file")).encode("utf-8"))
-    result = converter.convert_file(source, tmp_path / "o.pptx")
-    assert result.ok, result.error_message
-    assert [b.text for b in boxes(slide_root(tmp_path / "o.pptx"))] == ["From file"]
-
-
-def test_a_byte_order_mark_inside_a_text_is_zero_width_and_dropped(convert: Convert) -> None:
-    assert only_box(convert(text(content="﻿After BOM"))[1]).text == "After BOM"
 
 
 # --- empty and whitespace-only texts, very long strings ---------------------------------------------
 
-@pytest.mark.parametrize("content", ["", "   ", "\n  \n", "<tspan> </tspan>"])
-def test_empty_and_whitespace_only_texts_draw_nothing_and_the_rest_is_kept(convert: Convert, content: str) -> None:
-    _, root = convert('<rect x="300" y="200" width="30" height="30" fill="#008000"/>' + text(content=content) + text(content="kept", y=90))
-    assert [b.text for b in boxes(root)] == ["kept"]
 
-
-def test_a_drawing_of_one_empty_text_is_nothing_to_draw(converter: Converter, tmp_path: Path) -> None:
-    result = converter.convert_text(svg_document(text(content="   ")), tmp_path / "o.pptx")
-    assert not result.ok and "nothing to draw" in result.error_message
-
-
-def test_a_two_thousand_word_line_keeps_every_character_in_one_box(convert: Convert) -> None:
-    long_text = "word " * 1999 + "word"
-    box = only_box(convert(text(content=long_text))[1])
-    assert box.text == long_text and box.lines == 1

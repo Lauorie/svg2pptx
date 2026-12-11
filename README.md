@@ -182,6 +182,7 @@ else:
 | 记号字符改成原生上标/下标 | 配合预处理的上下标记号 |
 | 删掉 `a:t` 上的 `xml:space` 属性（空格留在文字里）；统计键 `text_space_attributes_removed` | svg2ooxml 给首尾带空格的文字段写了 `xml:space="preserve"`，ECMA-376 不允许 `a:t` 带属性，XSD 校验报错 |
 | 含中日韩字符的文字段补写东亚字体 `a:ea`（保留 svg2ooxml 写的 `a:latin`）：优先取 SVG `font-family` 列表里第一个中日韩字体（如 SimSun、Microsoft YaHei、Noto Sans SC、思源系列或中文字体名），否则按文字和字体类别取默认值（汉字：衬线 SimSun、无衬线 Microsoft YaHei、等宽 SimHei、手写 KaiTi；假名 Yu Mincho / Yu Gothic；谚文 Batang / Malgun Gothic；完全没写 font-family 按衬线处理）；统计键 `east_asian_runs`。做法：预处理把 svg2ooxml 会丢的文字属性写成字符里的标记（Unicode 非字符 U+FDD0..U+FDD2，见 `text_marks.py`），转换后从幻灯片里读回并删掉；`text_runs_decoded` / `text_runs_planned` 是带标记 / 被修正的文字段数 | svg2ooxml 只把第一个字体写成 `a:latin`，主题里也没有东亚字体，PowerPoint 只能自己猜中文用什么字体 |
+| 文字里的空白完全按浏览器（Chromium）的规则在预处理里算好（`text_space.py`）：默认折叠（跨 tspan、跨嵌套层级，首尾不留），`xml:space="preserve"` 和 CSS `white-space: pre / pre-wrap / break-spaces` 全部保留（换行、制表符各算一个空格，不换行）；`white-space` 声明优先于 `xml:space`，两者只认写在 `<text>` / `<tspan>` 上的（Chromium 如此）；U+00A0、U+2003 等 Unicode 空格是普通字符，逐个保留。算好的每个空格都以替身字符交给 svg2ooxml，转换后还原（计入 `text_runs_decoded`）；`<text>` 里的 `<title>` / `<desc>` 不再被当成文字 | svg2ooxml 自己的空白处理与浏览器不一致：缩进的源码里行内 tspan 后面的空格会丢，preserve 文本里的换行变成第二行，连续的不换行空格被并成一个，`<title>` 会混进文字 |
 
 转换时传的策略：`image.colorspace_normalization=skip`（默认会丢位图透明通道）；
 `geometry.simplify_paths=False`、`detect_preset_shapes=False`（默认会把 16 段以上的折线按 1–1.5px 容差拟合成曲线，小图标走形）。

@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from lxml import etree
 
-from .text_marks import EMPTY, EMPTY_RUN, ParagraphPlan, Piece, Plan, RunPlan, decode, has_marks
+from .text_marks import EMPTY, EMPTY_RUN, ESC, ParagraphPlan, Piece, Plan, RunPlan, decode, has_marks
 
 logger = logging.getLogger(__name__)
 
@@ -210,6 +210,8 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
     # Groups the converter sized around frames that the marks made wider; innermost first.
     groups: Dict[etree._Element, int] = {}
     for shape in marked:
+        if not any(ESC in (holder.text or "") for holder in shape.iter(f"{A}t")):
+            continue  # only stand-ins for spaces: the frame keeps its width
         for depth, group in enumerate(reversed(list(shape.iterancestors(f"{P}grpSp")))):
             if group not in groups and _hugs_children(group):
                 groups[group] = depth

@@ -27,7 +27,8 @@ from .rounded_rects import rounded_rects_to_paths
 from .shape_rules import apply_shape_rules
 from .text_encode import encode_texts
 from .text_marks import Plan
-from .text import mark_script_runs, normalise_whitespace, split_stacked_texts, tag_rotated_texts
+from .text import mark_script_runs, split_stacked_texts, tag_rotated_texts
+from .text_space import drop_undrawn_children, normalise_whitespace
 from .transforms import normalise_transforms
 from .tspans import flatten_tspans, inherit_text_anchor
 from .unsupported import merge, run_detectors
@@ -104,6 +105,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     transforms = normalise_transforms(root)
     elliptical = rounded_rects_to_paths(root)  # needs the final transforms
     styled += normalise_font_weights(root)
+    styled += drop_undrawn_children(root)  # before any text step: their characters are not text
     styled += normalise_whitespace(root)
     styled += inherit_text_anchor(root)
     bitmaps = rewrite_bitmaps(root, cfg)

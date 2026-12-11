@@ -7,7 +7,7 @@ from lxml import etree
 from svgpptx.css import inline_css
 from svgpptx.geometry import apply, parse_transform, rotation_degrees
 from svgpptx.lenient import parse_svg
-from svgpptx.text import normalise_whitespace
+from svgpptx.text_space import normalise_whitespace
 from svgpptx.tspans import flatten_tspans
 
 NS = 'xmlns="http://www.w3.org/2000/svg"'

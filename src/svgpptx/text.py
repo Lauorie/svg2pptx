@@ -22,6 +22,7 @@ from typing import Dict, List, Optional, Tuple
 
 from lxml import etree
 
+from .text_space import COLLAPSIBLE
 from .geometry import (Matrix, ancestors_matrix, apply, element_matrix, format_matrix, invert, length,
                           linear_scale, multiply, rotation_degrees, tag, view_box)
 
@@ -57,13 +58,13 @@ def _stacked_lines(text: etree._Element) -> Optional[List[Line]]:
     y = length(text.get("y"), 0.0)
     font_size = length(text.get("font-size"))
     lines: List[Line] = []
-    if (text.text or "").strip():
+    if (text.text or "").strip(COLLAPSIBLE):
         x = length(text.get("x"), 0.0)
         if x is None or y is None:
             return None
-        lines.append((x, y, text.text.strip(), {}, []))
+        lines.append((x, y, text.text, {}, []))
     for child in children:
-        if child.tag != tag("tspan") or (child.tail or "").strip() or child.get("dx") or child.get("rotate"):
+        if child.tag != tag("tspan") or (child.tail or "").strip(COLLAPSIBLE) or child.get("dx") or child.get("rotate"):
             return None
         if any(inner.tag != tag("tspan") or inner.get("x") or inner.get("y") for inner in child.iterdescendants()):
             return None  # a line may hold inline tspans, nothing that starts another line
@@ -190,41 +191,3 @@ def mark_script_runs(root: etree._Element) -> int:
                 child.text = (SUBSCRIPT_MARK if own > 0 else SUPERSCRIPT_MARK) + child.text
                 marked += 1
     return marked
-
-
-def normalise_whitespace(root: etree._Element) -> int:
-    """Collapse the white space of every text the way SVG renders it. Returns texts changed.
-
-    Runs of spaces and line breaks become one space, and none is kept at the very
-    start or end of a text. svg2ooxml drops the space after an inline tspan when
-    the text's source is indented over several lines ("Reasoning:" + " Let me"
-    becomes "Reasoning:Let me"); on already-collapsed text it keeps it.
-    """
-    changed = 0
-    for text in root.iter(tag("text")):
-        if text.get("{http://www.w3.org/XML/1998/namespace}space") == "preserve":
-            continue
-        slots = [(text, "text")]
-        for node in text.iterdescendants():
-            if node.tag in (tag("title"), tag("desc")):
-                slots.append((node, "tail"))
-                continue
-            slots.extend(((node, "text"), (node, "tail")))
-        after_space, last, touched = True, None, False
-        for node, slot in slots:
-            original = getattr(node, slot)
-            if not original:
-                continue
-            value = re.sub(r"[ \t\r\n]+", " ", original)
-            if after_space:
-                value = value.lstrip(" ")
-            if value:
-                after_space, last = value.endswith(" "), (node, slot)
-            if value != original:
-                setattr(node, slot, value or None)
-                touched = True
-        if last is not None and getattr(*last).endswith(" "):
-            setattr(*last, getattr(*last).rstrip(" ") or None)
-            touched = True
-        changed += touched
-    return changed

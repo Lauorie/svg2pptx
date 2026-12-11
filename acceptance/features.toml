@@ -1328,16 +1328,32 @@ note = "SVG fonts (font, font-face, glyph, missing-glyph, hkern, vkern) are not 
 [[feature]]
 id = "text.whitespace-collapse"
 group = "text"
-status = "pending"
-tests = []
-note = "Runs of spaces, newlines, tabs collapse to one space and leading/trailing white space is removed; the space between an inline tspan and its neighbours survives indented source (pins in tests/defects/test_text_pins.py). DEFECT: the space after a tspan that contains a tspan is deleted ('Pre mid inner back post' becomes '...backpost'; normalise_whitespace reads the outer tail before the inner tspans' text): tests/defects/test_text_pending.py::test_space_after_a_nested_tspan_survives."
+status = "supported"
+tests = [
+  "tests/features/test_text_space.py::test_default_white_space_collapses_as_in_a_browser",
+  "tests/features/test_text_space.py::test_default_white_space_is_collapsed_and_trimmed",
+  "tests/features/test_text_space.py::test_the_runs_keep_their_own_spaces_and_styling",
+  "tests/features/test_text_space.py::test_nested_tspans_keep_the_space_after_the_inner_one_with_each_size",
+  "tests/features/test_text_space.py::test_spaces_do_not_move_the_alignment_point",
+  "tests/features/test_text_space.py::test_white_space_under_a_transform_and_in_stacked_lines",
+  "tests/features/test_text_space.py::test_title_and_desc_inside_text_are_not_drawn",
+  "tests/features/test_text_space.py::test_white_space_only_texts_draw_nothing",
+  "tests/features/test_text_space.py::test_the_cases_are_all_used",
+  "tests/test_text.py::test_space_after_an_inline_span_survives_indented_source",
+  "tests/test_units.py::test_whitespace_is_collapsed_and_trimmed_like_svg_renders_it",
+]
+note = "White space is processed over the whole text as one run of characters, as Chromium does (svgpptx.text_space): tabs and line breaks are spaces, a space after another collapsible space is dropped also across tspan boundaries and nesting levels ('Pre <tspan>mid <tspan>inner</tspan> back</tspan> post' keeps every space), none is kept at the start or end of the text; each run keeps its own spaces and styling. The result is final: every space is handed to svg2ooxml as a stand-in character and restored in the slide, so the converter's own collapsing (which dropped the space after an inline tspan in indented source) no longer applies. Chromium's getNumberOfChars reproduces the length of every expected string (tests/features/chromium_text_probes.py, WHITE_SPACE). title/desc inside a text are not text. Known deviation: in a text of stacked lines the space a browser keeps at the end of a line (half a space wide for a centred line, 0.14 em at most) is trimmed."
 
 [[feature]]
 id = "text.xml-space-preserve"
 group = "text"
-status = "pending"
-tests = []
-note = "xml:space=preserve keeps leading, trailing and repeated spaces (and a no-break space) on one line; xml:space=default collapses again (pins in tests/defects/test_text_pins.py). DEFECT: a newline inside preserved text becomes a line break (second paragraph/line) where SVG makes it a space: tests/defects/test_text_pending.py::test_preserved_newline_is_a_space."
+status = "supported"
+tests = [
+  "tests/features/test_text_space.py::test_xml_space_preserve_keeps_every_space_on_one_line",
+  "tests/features/test_text_space.py::test_protected_spaces_leave_valid_drawingml_without_attributes_on_a_t",
+  "tests/test_units.py::test_preserved_whitespace_is_left_alone",
+]
+note = "xml:space=preserve on the text or a tspan keeps leading, trailing and repeated spaces; tabs and line breaks become one space each (no second line: SVG text never wraps); xml:space=default on a tspan collapses again inside a preserved text and the other way round; a preserved leading or trailing space takes part in the anchor (frame width counts it). As in Chromium (reference; SVG 1.1 lets xml:space inherit) the attribute counts only on the text and its tspans, not on an ancestor group. Chromium's getNumberOfChars reproduces every expected string length (chromium_text_probes.WHITE_SPACE)."
 
 [[feature]]
 id = "text.run-leading-space"
@@ -1352,9 +1368,11 @@ note = "A run that starts with a space (a tspan after plain text): the space sta
 [[feature]]
 id = "text.white-space-css"
 group = "text"
-status = "pending"
-tests = []
-note = "white-space:nowrap changes nothing (as in Chromium). DEFECT: white-space:pre and pre-wrap do not keep runs of spaces ('a   b  c' becomes 'a b c'; Chromium keeps them): tests/defects/test_text_pending.py::test_css_white_space_preserves_spaces."
+status = "supported"
+tests = [
+  "tests/features/test_text_space.py::test_css_white_space_decides_before_xml_space",
+]
+note = "The CSS white-space property (style attribute or style sheet; as a plain attribute it is ignored, as in Chromium): pre, pre-wrap and break-spaces keep every space (a line break is one space), normal, nowrap and pre-line collapse; a declaration outranks xml:space on the same element; a tspan can switch back; a value on an ancestor group does not reach the text (Chromium sets white-space on every text element). Expected strings verified against Chromium's getNumberOfChars (chromium_text_probes.WHITE_SPACE)."
 
 [[feature]]
 id = "text.line-height"
@@ -1391,9 +1409,21 @@ note = "Solid colours (#rgb, #rrggbb, names, rgb()), fill from style/sheet/group
 [[feature]]
 id = "text.characters-alphabetic"
 group = "text"
-status = "pending"
-tests = []
-note = "ASCII, Latin-1, Latin Extended, Greek, Cyrillic and general punctuation reach a:t unchanged, also via the XML entities &amp; &lt; &gt; &quot;, numeric references and CDATA (pins in tests/defects/test_text_pins.py). DEFECT: U+00A0 NO-BREAK SPACE, U+2003, U+2009 and other Unicode spaces are collapsed into one ordinary space ('A' + 3 x U+00A0 + 'B' gives 'A B'): tests/defects/test_text_pending.py::test_no_break_and_unicode_spaces_are_kept (it also swallows the gap the converter writes for tspan dx)."
+status = "supported"
+tests = [
+  "tests/features/test_text_space.py::test_no_break_and_other_unicode_spaces_are_characters",
+  "tests/features/test_text_space.py::test_a_zero_width_space_and_a_soft_hyphen_are_kept",
+  "tests/features/test_text_space.py::test_the_reserved_noncharacters_of_the_converter_survive_in_user_text",
+  "tests/features/test_text_alphabetic.py::test_alphabetic_scripts_and_punctuation_reach_the_slide",
+  "tests/features/test_text_alphabetic.py::test_xml_escapes_and_cdata_and_character_references",
+  "tests/features/test_text_alphabetic.py::test_a_string_starting_with_a_byte_order_mark_converts_with_all_its_text",
+  "tests/features/test_text_alphabetic.py::test_a_file_starting_with_a_byte_order_mark_converts_too",
+  "tests/features/test_text_alphabetic.py::test_a_byte_order_mark_inside_a_text_is_zero_width_and_dropped",
+  "tests/features/test_text_alphabetic.py::test_empty_and_whitespace_only_texts_draw_nothing_and_the_rest_is_kept",
+  "tests/features/test_text_alphabetic.py::test_a_drawing_of_one_empty_text_is_nothing_to_draw",
+  "tests/features/test_text_alphabetic.py::test_a_two_thousand_word_line_keeps_every_character_in_one_box",
+]
+note = "ASCII, Latin-1, Latin Extended, Greek, Cyrillic and general punctuation reach a:t unchanged, also via the XML entities, numeric references and CDATA; U+00A0 NO-BREAK SPACE, U+2003, U+2009, U+3000 and the other Unicode spaces are kept one by one (they are characters, not collapsible white space; svg2ooxml merged them, so they travel as stand-ins: svgpptx.text_marks); zero-width space and soft hyphen are kept; a byte order mark at the start of a string or file is accepted and one inside a text is dropped (zero width); empty and white-space-only texts draw nothing; a 2000-word line stays one frame."
 
 [[feature]]
 id = "text.cjk"

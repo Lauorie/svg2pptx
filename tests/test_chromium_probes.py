@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from features.chromium_probes import PROBES, close, render_probes
+from features.chromium_text_probes import TEXT_PROBES, differences
 
 
 def test_recorded_chromium_observations_reproduce() -> None:
@@ -12,4 +13,12 @@ def test_recorded_chromium_observations_reproduce() -> None:
     except Exception as error:  # noqa: BLE001 - no browser on this machine
         pytest.skip(f"headless Chromium unavailable: {error!r}")
     wrong = [(p[0], found[p[0]], p[4]) for p in PROBES if not close(found[p[0]], p[4])]
+    assert wrong == []
+
+
+def test_recorded_chromium_text_observations_reproduce() -> None:
+    try:
+        wrong = differences(TEXT_PROBES)
+    except Exception as error:  # noqa: BLE001 - no browser on this machine
+        pytest.skip(f"headless Chromium unavailable: {error!r}")
     assert wrong == []
