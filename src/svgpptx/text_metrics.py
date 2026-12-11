@@ -43,11 +43,16 @@ def _bold(node: etree._Element) -> bool:
     return weight in ("bold", "bolder") or (weight.isdigit() and int(weight) >= 600)
 
 
+def _no_advance(character: str) -> bool:
+    """True for a code point that takes no room of its own: combining marks, joiners, variation selectors, format controls."""
+    return unicodedata.category(character) in ("Mn", "Me", "Cf")
+
+
 def advance(characters: str, node: etree._Element) -> float:
     """The advance of a string in user units, in the font of the element that styles it (letter spacing not included)."""
     kind = family_kind(inherited(node, "font-family"))
     if kind == "monospace":
-        units = sum(0 if unicodedata.combining(c) else (EAST_ASIAN_ADVANCE if EAST_ASIAN.match(c) else MONOSPACE) for c in characters)
+        units = sum(0 if _no_advance(c) else (EAST_ASIAN_ADVANCE if EAST_ASIAN.match(c) else MONOSPACE) for c in characters)
         return units / 1000.0 * font_size_px(node)
     table = _ASCII[("serif" if kind == "serif" else "sans-serif") + (" bold" if _bold(node) else "")]
     units = 0
@@ -55,7 +60,7 @@ def advance(characters: str, node: etree._Element) -> float:
         code = ord(character)
         if 32 <= code <= 126:
             units += table[code - 32]
-        elif unicodedata.combining(character):
+        elif _no_advance(character):
             continue
         elif EAST_ASIAN.match(character):
             units += EAST_ASIAN_ADVANCE

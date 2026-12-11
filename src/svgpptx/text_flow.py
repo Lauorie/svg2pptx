@@ -16,6 +16,7 @@ from lxml import etree
 
 from .geometry import length, tag
 from .lengths import fmt_number, to_user_units
+from .text_graphemes import clusters
 from .text_spacing import GAP
 from .text_tree import is_drawn
 
@@ -103,9 +104,10 @@ class _Collector:
             self.lead += gap
             return
         last = self.segments[-1]
-        if len(last.characters) > 1:
-            self.segments[-1] = replace(last, characters=last.characters[:-1])
-            self.segments.append(Segment(last.styling, last.characters[-1], None, gap))
+        final = clusters(last.characters)[-1]  # the gap goes after the last character: its whole grapheme cluster
+        if len(last.characters) > len(final):
+            self.segments[-1] = replace(last, characters=last.characters[:-len(final)])
+            self.segments.append(Segment(last.styling, final, None, gap))
         else:
             self.segments[-1] = replace(last, gap=last.gap + gap)
 

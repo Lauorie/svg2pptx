@@ -131,12 +131,12 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     styled += normalise_font_weights(root) + uses
     styled += drop_undrawn_children(root)  # before any text step: their characters are not text
     styled += normalise_whitespace(root)
-    styled += inherit_text_anchor(root)
     bitmaps = rewrite_bitmaps(root, cfg)
     markers = inherit_markers(root)
     tag_marked_lines(root)
     styled += split_positioned_texts(root)  # before the line and tspan steps: a chunk is an ordinary text
     split = split_stacked_texts(root)
+    styled += inherit_text_anchor(root)  # after the splits: every chunk and line has taken the anchor of its own element chain
     styled += normalise_whitespace(root)  # the lines split off start and end clean
     styled += apply_text_lengths(root)  # before flattening: the tspan it adds is flattened with the rest
     styled += flatten_tspans(root)  # after splitting: the lines' inline tspans become flat runs

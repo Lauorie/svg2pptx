@@ -18,6 +18,7 @@ from lxml import etree
 
 from .geometry import tag
 from .lengths import fmt_number, to_user_units
+from .text_graphemes import clusters
 from .text_metrics import advance
 from .text_spacing import GAP, letter_spacing
 from .text_tree import Slot, positions_glyphs, slots, texts
@@ -32,14 +33,16 @@ def _inside(node: etree._Element, slot: Slot) -> bool:
 def _take_last_out(slot: Slot, extra: float) -> None:
     """Put the last character of a slot in a tspan of its own whose gap cancels the extra spacing after it."""
     characters = slot.characters
+    final = clusters(characters)[-1]  # the whole grapheme cluster: an accent stays on its letter
+    rest = characters[:-len(final)]
     last = etree.Element(tag("tspan"))
-    last.text = characters[-1]
+    last.text = final
     last.set(GAP, fmt_number(-extra))
-    slot.write(characters[:-1])
+    slot.write(rest)
     if slot.name == "text":
         slot.holder.insert(0, last)
     else:
-        last.tail, slot.holder.tail = None, characters[:-1] or None
+        last.tail, slot.holder.tail = None, rest or None
         slot.holder.addnext(last)
 
 
@@ -47,10 +50,10 @@ def _stretch(text: etree._Element, node: etree._Element) -> bool:
     """Apply the ``textLength`` of one element (the text or a tspan). Returns True when spacing was written."""
     wanted = to_user_units(node, node.get("textLength"))
     filled: List[Slot] = [slot for slot in slots(text) if slot.characters and _inside(node, slot)]
-    count = sum(len(slot.characters) for slot in filled)
+    count = sum(len(clusters(slot.characters)) for slot in filled)  # spacing is added after every character a reader sees
     if wanted is None or wanted <= 0 or count < 2:
         return False
-    natural = sum(advance(slot.characters, slot.styled) + letter_spacing(slot.styled) * len(slot.characters) for slot in filled)
+    natural = sum(advance(slot.characters, slot.styled) + letter_spacing(slot.styled) * len(clusters(slot.characters)) for slot in filled)
     natural -= letter_spacing(filled[-1].styled)  # the spacing after the last character is not part of the length
     extra = (wanted - natural) / (count - 1)
     holders = [holder for holder in [node, *node.iterdescendants()]

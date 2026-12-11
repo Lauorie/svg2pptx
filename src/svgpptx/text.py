@@ -51,7 +51,7 @@ def _line_offset(value: Optional[str], font_size: Optional[float]) -> Optional[f
 Line = Tuple[float, float, Optional[str], Dict[str, str], List[etree._Element]]
 
 
-def _stacked_lines(text: etree._Element) -> Optional[List[Line]]:
+def stacked_lines(text: etree._Element) -> Optional[List[Line]]:
     """The lines of a text that is nothing but stacked lines: (x, y, characters, own styling, inline tspans) each.
 
     A line is the text's leading characters (at the text's own x, y) or a tspan with
@@ -92,7 +92,7 @@ def split_stacked_texts(root: etree._Element) -> int:
     """Turn every text made of stacked lines into one text element per line. Returns texts split."""
     split = 0
     for text in list(root.iter(tag("text"))):
-        lines, parent = _stacked_lines(text), text.getparent()
+        lines, parent = stacked_lines(text), text.getparent()
         if lines is None or parent is None:
             continue
         position = parent.index(text)
