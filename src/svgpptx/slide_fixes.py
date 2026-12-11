@@ -12,6 +12,8 @@ installed converter has the defect, so a fixed release switches it off by itself
   outline is removed. An outline that is no standard arrowhead is kept instead,
   turned the right way, and the native line end is dropped.
 * Linear gradients are written with the angle ``90deg - correct``.
+* ``a:miter lim`` is written as the SVG miter limit times 1000; DrawingML counts thousandths of a per cent, so
+  ``stroke-miterlimit="4"`` (400 %) must read 400000. See ``paint_fixes``.
 * Text rotation and sub/superscripts are lost, and ``a:t`` carries a forbidden
   ``xml:space`` attribute; see ``text_fixes``.
 """
@@ -24,6 +26,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from lxml import etree
 
 from .markers import MARKER_TAG
+from .paint_fixes import PROBE_MITER_LIMIT, scale_miter_limits
 from .text_fixes import apply_text_rotations, strip_text_space_attributes
 from .text_marks import Plan
 from .text_runs import apply_text_marks
@@ -51,7 +54,7 @@ PROBE_SVG = (
     '<marker id="m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">'
     '<path d="M0 1L9 5L0 9z"/></marker></defs>'
     '<rect x="10" y="10" width="30" height="10" fill="url(#h)"/><rect x="60" y="10" width="30" height="10" fill="url(#v)"/>'
-    '<line x1="10" y1="50" x2="90" y2="50" stroke="#000" stroke-width="2" marker-end="url(#m)"/></svg>'
+    f'<line x1="10" y1="50" x2="90" y2="50" stroke="#000" stroke-width="2" stroke-miterlimit="{PROBE_MITER_LIMIT}" marker-end="url(#m)"/></svg>'
 )
 
 
@@ -63,6 +66,7 @@ class ConverterQuirks:
     draws_marker_shapes: bool
     reversed_end_marker_shapes: bool
     mirrored_gradient_angles: bool
+    miter_limit_in_thousandths: bool = False  # ``a:miter lim`` written as limit x 1000; the schema counts 1/1000 %: limit x 100000
 
 
 @dataclass(frozen=True)
@@ -79,6 +83,7 @@ class SlideFixes:
     text_runs_decoded: int = 0   # runs that carried a mark of ``text_marks`` (properties or protected spaces)
     text_runs_planned: int = 0   # runs whose properties were corrected from a mark
     east_asian_runs: int = 0     # runs with Chinese, Japanese or Korean characters given an a:ea typeface
+    miter_limits_fixed: int = 0  # ``a:miter lim`` values rewritten in 1/1000 % (svg2ooxml writes a hundredth of that)
 
 
 def _frame(shape: etree._Element) -> Optional[Tuple[float, float, float, float]]:
@@ -290,7 +295,7 @@ def _fix_line(shape: etree._Element, line: etree._Element, quirks: ConverterQuir
 
 
 def fix_slide(slide_xml: bytes, quirks: ConverterQuirks, text_plans: Sequence[Plan] = ()) -> Tuple[bytes, SlideFixes]:
-    """Apply every correction to one slide part; ``text_plans`` is the table the text marks index (``PrepareStats.text_plans``)."""
+    """Apply every correction to one slide part; the plans are the tables the marks and tags of ``prepare_svg`` index."""
     root = etree.fromstring(slide_xml)
     lines = removed = kept = gradients = 0
     for shape in list(root.iter(SHAPE)):
@@ -307,11 +312,12 @@ def fix_slide(slide_xml: bytes, quirks: ConverterQuirks, text_plans: Sequence[Pl
         for gradient in root.iter(f"{{{A_NS}}}lin"):
             gradient.set("ang", str((QUARTER_TURN - int(gradient.get("ang") or 0)) % FULL_TURN))
             gradients += 1
+    miters = scale_miter_limits(root) if quirks.miter_limit_in_thousandths else 0
     marks = apply_text_marks(root, text_plans)  # first: the frames are scaled back before a rotation turns them about their anchor
     rotated = apply_text_rotations(root)
     spaces = strip_text_space_attributes(root)  # unconditional: not a probe-detected quirk
     fixes = SlideFixes(lines, removed, kept, gradients, rotated, marks.script_runs, spaces, marks.runs_decoded, marks.runs_planned,
-                       marks.east_asian_runs)
+                       marks.east_asian_runs, miters)
     if fixes == SlideFixes():
         return slide_xml, fixes
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True), fixes
@@ -335,4 +341,6 @@ def detect_quirks(probe_slide_xml: bytes) -> ConverterQuirks:
             top, bottom = min(p[1] for p in points), max(p[1] for p in points)
             tips = [p[0] for p in points if top + 0.2 * (bottom - top) < p[1] < bottom - 0.2 * (bottom - top)]
             backwards = bool(tips) and min(tips) <= min(p[0] for p in points) + 1e-6
-    return ConverterQuirks(reversed_ends, draws, backwards, angles[:2] == [QUARTER_TURN, 0])
+    limits = [int(miter.get("lim") or 0) for miter in root.iter(f"{{{A_NS}}}miter")]
+    return ConverterQuirks(reversed_ends, draws, backwards, angles[:2] == [QUARTER_TURN, 0],
+                           PROBE_MITER_LIMIT * 1000 in limits)
