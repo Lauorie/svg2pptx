@@ -46,6 +46,7 @@ MAX_PARSE_DEPTH = DEFAULT_LIMITS.max_parse_depth  # for ``lenient``, which must 
 DOUBLING = frozenset(("g",))  # containers that become a group whose box svg2ooxml recomputes twice per access
 TRANSFORMABLE = frozenset("g use text image rect circle ellipse line polyline polygon path".split())
 RENDERED = TRANSFORMABLE | {"a", "switch", "svg", "foreignObject"}
+CONTAINER_NAMES = frozenset("g a switch svg use foreignObject".split())  # children that are not single shapes
 BLOCKING_CHILDREN = frozenset("title desc metadata script style animate animateTransform animateMotion animateColor set".split())
 TEXT_PARENTS = frozenset("text tspan textPath switch".split())  # a switch picks one child: merging would change which
 INHERITED = frozenset("""
@@ -239,12 +240,36 @@ def _merge_below(root: etree._Element, keep: int, ids: Set[str]) -> int:
     return sum(_unwrap(group, ids) for group in candidates)
 
 
+def _carried(node: etree._Element, rendered: Sequence[etree._Element]) -> List[Tuple[str, str]]:
+    """Take the attributes of a wide group that its parts must carry; they are removed from the group itself.
+
+    svg2ooxml writes what a group sets beyond the inherited properties - its ``opacity`` above all, which becomes
+    the alpha of each shape - only for a group whose children are all shapes (measured: with one group among the
+    children, or with the shapes one group further down, eight shapes at 50 % came out opaque). So the parts of a
+    group of shapes are given its attributes (all but the ``id``) and the group keeps none: every part is then
+    the group svg2ooxml would have converted, with fewer shapes, and each shape is written as it was. A group
+    with groups among its children keeps its attributes; its parts are plain, and svg2ooxml does with the group
+    what it did before. Either way the slide shows what it showed with the group whole.
+
+    DrawingML has no opacity, filter, mask or blend mode of a group: what svg2ooxml writes is the alpha of every
+    shape, which is what a browser paints where the shapes of the group do not overlap. A ``<svg>`` or
+    ``<symbol>`` keeps its attributes: they describe a viewport.
+    """
+    if node.tag not in (tag("g"), tag("a")) or any(local(child) in CONTAINER_NAMES for child in rendered):
+        return []
+    carried = [(str(name), str(value)) for name, value in node.attrib.items() if name != "id"]
+    for name, _ in carried:
+        del node.attrib[name]
+    return carried
+
+
 def split_wide_groups(root: etree._Element, limits: Limits = DEFAULT_LIMITS) -> int:
-    """Put the children of a container with more than ``limits.max_siblings`` of them into plain groups. Returns the groups added.
+    """Put the children of a container with more than ``limits.max_siblings`` of them into groups. Returns the groups added.
 
     svg2ooxml compares every pair of shapes in a group (3,990 in one group take 10 s); in runs of
-    ``limits.sibling_chunk``, in the order they had, the same shapes take a quarter of that. A group without
-    attributes changes nothing that is drawn, and svg2ooxml writes it to the slide as its shapes, ungrouped.
+    ``limits.sibling_chunk``, in the order they had, the same shapes take a quarter of that. The parts carry the
+    attributes of the group they are cut from (``_carried``), so what is written for each shape is what was written
+    for it in the whole group.
     """
     if any(_rules_left(sheet.text or "") for sheet in root.iter(tag("style"))):
         return 0  # a selector left unresolved may depend on the structure
@@ -254,8 +279,11 @@ def split_wide_groups(root: etree._Element, limits: Limits = DEFAULT_LIMITS) -> 
         rendered = [child for child in node if isinstance(child.tag, str) and local(child) in RENDERED]
         if len(rendered) <= limits.max_siblings:
             continue
+        carried = _carried(node, rendered)
         for start in range(0, len(rendered), limits.sibling_chunk):
             group = etree.Element(tag("g"))
+            for name, value in carried:
+                group.set(name, value)
             rendered[start].addprevious(group)
             group.extend(rendered[start:start + limits.sibling_chunk])  # in the order they had; what is not drawn stays behind
             added += 1
