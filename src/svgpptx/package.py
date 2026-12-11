@@ -1,0 +1,110 @@
+"""Repair and inspect the PPTX packages written by svg2ooxml.
+
+svg2ooxml 0.8.2 as published on PyPI ships its PPTX scaffold without the
+package-level ``_rels/.rels`` part (the dot-file was dropped when the release
+was built), so no reader can open the result. The part is fixed boilerplate and
+is added here when missing. The slide parts are passed through
+``slide_fixes.fix_slide`` on the way.
+"""
+from __future__ import annotations
+
+import shutil
+import zipfile
+from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Iterable, List
+
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.shapes.base import BaseShape
+
+from .slide_fixes import ConverterQuirks, SlideFixes, fix_slide
+
+ROOT_RELS = "_rels/.rels"
+SLIDE_PREFIX = "ppt/slides/slide"
+_REL = "http://schemas.openxmlformats.org"
+ROOT_RELS_XML = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    f'<Relationships xmlns="{_REL}/package/2006/relationships">'
+    f'<Relationship Id="rId1" Type="{_REL}/officeDocument/2006/relationships/officeDocument"'
+    ' Target="ppt/presentation.xml"/>'
+    f'<Relationship Id="rId2" Type="{_REL}/package/2006/relationships/metadata/core-properties"'
+    ' Target="docProps/core.xml"/>'
+    f'<Relationship Id="rId3" Type="{_REL}/officeDocument/2006/relationships/extended-properties"'
+    ' Target="docProps/app.xml"/>'
+    "</Relationships>"
+)
+
+
+@dataclass(frozen=True)
+class Repairs:
+    """What ``repair_package`` changed."""
+
+    root_rels_added: bool
+    slides: SlideFixes
+
+
+@dataclass(frozen=True)
+class SlideSummary:
+    """Object counts of the first slide, groups expanded."""
+
+    shapes: int
+    pictures: int
+    text_shapes: int
+
+
+def read_slide(pptx_path: Path) -> bytes:
+    """Return the XML of the first slide part."""
+    with zipfile.ZipFile(pptx_path) as package:
+        return package.read(f"{SLIDE_PREFIX}1.xml")
+
+
+def repair_package(pptx_path: Path, quirks: ConverterQuirks) -> Repairs:
+    """Rewrite a package in place, fixing what is wrong with it.
+
+    Args:
+        pptx_path: Package to repair.
+        quirks: Converter defects to correct (found once per run by a probe conversion).
+
+    Raises:
+        zipfile.BadZipFile: When the file is not a zip package.
+    """
+    temporary = pptx_path.with_name(pptx_path.name + ".repair")
+    totals = {field.name: 0 for field in fields(SlideFixes)}
+    with zipfile.ZipFile(pptx_path) as source, zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as target:
+        names = source.namelist()
+        for name in names:
+            data = source.read(name)
+            if name.startswith(SLIDE_PREFIX) and name.endswith(".xml"):
+                data, fixes = fix_slide(data, quirks)
+                for field in fields(SlideFixes):
+                    totals[field.name] += getattr(fixes, field.name)
+            target.writestr(name, data)
+        missing_rels = ROOT_RELS not in names
+        if missing_rels:
+            target.writestr(ROOT_RELS, ROOT_RELS_XML)
+    shutil.move(temporary, pptx_path)
+    return Repairs(root_rels_added=missing_rels, slides=SlideFixes(**totals))
+
+
+def _walk(shapes: Iterable[BaseShape]) -> List[BaseShape]:
+    """Flatten a shape tree, descending into groups."""
+    flat: List[BaseShape] = []
+    for shape in shapes:
+        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            flat.extend(_walk(shape.shapes))
+        else:
+            flat.append(shape)
+    return flat
+
+
+def summarize(pptx_path: Path) -> SlideSummary:
+    """Open a package with python-pptx and count what is on its first slide.
+
+    Opening doubles as a validity check: a package python-pptx cannot read raises here.
+    """
+    slide = Presentation(str(pptx_path)).slides[0]
+    flat = _walk(slide.shapes)
+    pictures = sum(1 for shape in flat if shape.shape_type == MSO_SHAPE_TYPE.PICTURE)
+    texts = sum(1 for shape in flat if shape.has_text_frame and shape.text_frame.text.strip())
+    return SlideSummary(shapes=len(flat), pictures=pictures, text_shapes=texts)

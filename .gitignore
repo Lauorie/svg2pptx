@@ -1,0 +1,12 @@
+.venv/
+.dotnet/
+.superpowers/
+reports/
+corpora/
+samples/*.pptx
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.coverage
+htmlcov/
+mutants/
