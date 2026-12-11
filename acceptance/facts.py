@@ -22,7 +22,8 @@ class SvgFacts:
     width: int                       # pixels of the rendered picture
     height: int
     texts: Tuple[TextFact, ...]      # one per rendered <text> element with characters
-    images_rendered: int             # <image> instances drawn, <use> expanded
+    images_rendered: int             # <image> instances drawn (data decodes), <use> expanded
+    images_broken: int               # <image> elements whose data does not decode (they draw nothing)
     fonts_requested: Tuple[str, ...]
     parsed_as_xml: bool              # False when the file is not well-formed and was parsed by HTML rules
 

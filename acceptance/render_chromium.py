@@ -40,7 +40,7 @@ _PREPARE_JS = """
 """
 
 _FACTS_JS = """
-() => {
+async () => {
   const svg = document.querySelector('svg');
   const frame = svg.getBoundingClientRect();
   const SKIP = new Set(['defs', 'symbol', 'clipPath', 'mask', 'marker', 'pattern', 'linearGradient', 'radialGradient', 'filter']);
@@ -68,9 +68,18 @@ _FACTS_JS = """
     const ref = use.getAttribute('href') || use.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
     return ref.startsWith('#') ? document.getElementById(ref.slice(1)) : null;
   };
+  const href = (el) => el.getAttribute('href') || el.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
+  const decodes = new Map();   // a broken image draws nothing, so only images whose data decodes are counted
+  for (const el of svg.querySelectorAll('image')) {
+    const source = href(el);
+    if (decodes.has(source)) continue;
+    const probe = new Image();
+    probe.src = source;
+    decodes.set(source, await probe.decode().then(() => probe.naturalWidth > 0, () => false));
+  }
   const drawn = (el, depth) => {
     if (!el || depth > 20) return 0;
-    if (el.localName === 'image') return 1;
+    if (el.localName === 'image') return decodes.get(href(el)) ? 1 : 0;
     if (el.localName === 'use') return drawn(target(el), depth + 1);
     let n = 0;
     for (const child of el.children) {
@@ -85,7 +94,8 @@ _FACTS_JS = """
     if (SKIP.has(child.localName) || getComputedStyle(child).display === 'none') continue;
     images += drawn(child, 0);
   }
-  return {texts, images, fonts: Array.from(fonts).sort()};
+  const broken = Array.from(svg.querySelectorAll('image')).filter((el) => !decodes.get(href(el))).length;
+  return {texts, images, broken, fonts: Array.from(fonts).sort()};
 }
 """
 
@@ -109,6 +119,7 @@ def _open(browser: Browser, svg: Path, long_edge: int) -> Tuple[Any, bool, List[
     as_xml = page.evaluate("() => !!document.documentElement && document.documentElement.localName === 'svg'"
                            " && !document.querySelector('parsererror')")
     if not as_xml:
+        page.goto("about:blank")  # an XML error document cannot be rewritten in place
         page.set_content("<!DOCTYPE html><html><body>" + svg.read_text(encoding="utf-8-sig", errors="replace") + "</body></html>")
     size = page.evaluate(_PREPARE_JS, long_edge)
     if size is None:
@@ -133,7 +144,7 @@ def render_svg(svg: Path, out_png: Path, long_edge: int, browser: Browser) -> Sv
         page.close()
     texts = tuple(TextFact(item["text"], tuple(float(value) for value in item["bbox"])) for item in raw["texts"])
     return SvgFacts(width=width, height=height, texts=texts, images_rendered=int(raw["images"]),
-                    fonts_requested=tuple(raw["fonts"]), parsed_as_xml=as_xml)
+                    images_broken=int(raw["broken"]), fonts_requested=tuple(raw["fonts"]), parsed_as_xml=as_xml)
 
 
 __all__ = ["Error", "chromium", "render_svg"]
