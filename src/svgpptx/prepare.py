@@ -21,6 +21,7 @@ from .complexity import check_structure as check_complexity
 from .css import inline_css, normalise_font_weights
 from .css_geometry import apply_css_geometry
 from .dashes import limit_dashes
+from .fill_rule import resolve_fill_rules
 from .external_resources import drop_external_resources
 from .gradient_plans import PaintPlan, plan_gradients
 from .lenient import parse_svg
@@ -89,6 +90,7 @@ class PrepareStats:
     shapes_painted: int = 0       # shapes given their computed fill and stroke as attributes (``paint_cascade``)
     use_targets_copied: int = 0   # use targets copied because they are drawn in differently styled places (``render_walk``)
     uses_inlined: int = 0         # uses of gradient-painted, marked or dashed shapes written out as groups (``use_inline``)
+    fill_rules_resolved: int = 0  # nonzero-filled shapes given the outline of what nonzero fills (``fill_rule``)
     markers_drawn: int = 0        # markers written as shapes because no native line end stands for them (``marker_instances``)
     dashes_scaled: int = 0        # dash patterns multiplied by the transform scale or ``pathLength`` (``stroke_geometry``)
     gradients_flattened: int = 0  # gradient paints that come to one colour or to nothing on their shape (``gradient_plans``)
@@ -146,6 +148,9 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     clipped = polys_in_clips_to_paths(root)  # after the shape rules have judged the points
     inlined = inline_uses(root)  # before the dashes and transforms are looked at: the copies are ordinary shapes
     drawn_markers = draw_markers(root)  # after the uses: every marked shape stands in the tree itself
+    fill_rules = resolve_fill_rules(root)  # after the markers: they are placed on the outline as written
+    if fill_rules.unresolved:
+        unsupported = merge(unsupported, ("fill.rule",))
     dashes = limit_dashes(root, limits)  # after the path data is normalised, before svg2ooxml expands the dashes
     transforms = normalise_transforms(root)
     elliptical = rounded_rects_to_paths(root)  # needs the final transforms
@@ -176,7 +181,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
             or baselines.rewritten or shapes.removed or transforms.changed or elliptical or external.total or collapsed or encoded.texts_marked
             or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or viewports or chunked or circular or clipped
-            or paint.changed or inlined or drawn_markers.drawn or drawn_markers.dropped or scaled or gradients.planned or gradients.flattened):
+            or paint.changed or inlined or drawn_markers.drawn or drawn_markers.dropped or fill_rules.resolved or scaled or gradients.planned or gradients.flattened):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
                                                    unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0
     text = etree.tostring(root, encoding="unicode")
@@ -187,5 +192,5 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
                               unsupported_check_errors=check_errors, external_dropped=external.total, groups_collapsed=collapsed,
                               numbers_invalid=sanitised.invalid + canvas.invalid, numbers_clamped=sanitised.clamped, canvas_scaled=canvas.scaled, dashes_dropped=dashes,
                               text_plans=encoded.plans, text_clipped=on_paths.clipped, shapes_painted=paint.shapes_painted,
-                              use_targets_copied=paint.targets_copied + gradients.targets_copied, uses_inlined=inlined, dashes_scaled=scaled, markers_drawn=drawn_markers.drawn,
+                              use_targets_copied=paint.targets_copied + gradients.targets_copied, uses_inlined=inlined, dashes_scaled=scaled, markers_drawn=drawn_markers.drawn, fill_rules_resolved=fill_rules.resolved,
                               gradients_flattened=gradients.flattened, gradients_approximate=gradients.approximate, paint_plans=gradients.plans)

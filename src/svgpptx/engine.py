@@ -178,7 +178,7 @@ class Engine:
             "values_clamped": repairs.values_clamped, "shapes_invalid": prepare_stats.shapes_invalid,
             "unsupported_check_errors": prepare_stats.unsupported_check_errors,
             "shapes_painted": prepare_stats.shapes_painted, "use_targets_copied": prepare_stats.use_targets_copied,
-            "uses_inlined": prepare_stats.uses_inlined, "markers_drawn": prepare_stats.markers_drawn, "dashes_scaled": prepare_stats.dashes_scaled,
+            "uses_inlined": prepare_stats.uses_inlined, "markers_drawn": prepare_stats.markers_drawn, "fill_rules_resolved": prepare_stats.fill_rules_resolved, "dashes_scaled": prepare_stats.dashes_scaled,
             "gradients_flattened": prepare_stats.gradients_flattened, "gradients_approximate": prepare_stats.gradients_approximate,
             "root_rels_added": repairs.root_rels_added, **asdict(repairs.slides), **asdict(summary),
         }

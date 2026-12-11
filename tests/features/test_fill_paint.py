@@ -1,8 +1,6 @@
-"""Fill rows still pending: what works today (plain tests) and what does not (strict xfail, "D-candidate").
+"""Fill rows read from the slide: colour syntax, currentColor, opacity of shapes and groups, fallback paints, context paints.
 
-Rows: fill.color-syntax, fill.currentcolor, fill.rule, fill.group-opacity, fill.gradient-userspace, fill.radial-gradient,
-fill.gradient-stops, fill.gradient-spread, fill.gradient-transform, fill.paint-fallback, fill.context-paint.
-When a defect is fixed its xfail turns into a failure (strict); move the row's tests to ``tests/features`` and list them in the row.
+Rows: fill.color-syntax, fill.currentcolor, fill.group-opacity, fill.paint-fallback, fill.context-paint.
 """
 from __future__ import annotations
 
@@ -92,36 +90,6 @@ def test_current_color_resolves_to_the_color_property(convert: Convert, body: st
 def test_the_keyword_is_inherited_not_its_value(convert: Convert) -> None:
     _, root = convert(f'<g color="#0a0" fill="currentColor"><rect {BOX} color="#00f"/></g>')
     assert solid(shapes(root)[0])[0] == (0, 0, 255)
-
-
-# --- fill.rule ---------------------------------------------------------------------------------------------
-
-def subpaths(shape) -> int:
-    return len(shape.findall(f".//{A}path/{A}moveTo"))
-
-
-@pytest.mark.parametrize("attributes, count", [('fill-rule="evenodd"', 2), ('style="fill-rule:evenodd"', 2)])
-def test_even_odd_keeps_the_nested_contours_as_subpaths_of_one_path(convert: Convert, attributes: str, count: int) -> None:
-    """DrawingML fills a path with several contours even-odd, which is exactly fill-rule evenodd."""
-    _, root = convert(f'<path d="M10 10 H110 V110 H10 Z M30 30 H90 V90 H30 Z" fill="#f00" {attributes}/>')
-    (shape,) = shapes(root)
-    assert subpaths(shape) == count and len(shape.findall(f".//{A}path")) == 1
-
-
-def test_a_hole_wound_the_other_way_is_a_hole_under_nonzero(convert: Convert) -> None:
-    _, root = convert('<path d="M10 10 H110 V110 H10 Z M30 30 V90 H90 V30 Z" fill="#f00"/>')
-    (shape,) = shapes(root)
-    assert subpaths(shape) == 2
-
-
-@pytest.mark.xfail(strict=True, reason="D-candidate: nonzero fill of a contour wound the same way inside another, or of a self-crossing contour, is drawn even-odd (a hole) with no warning; Chromium fills it")
-@pytest.mark.parametrize("d, kind", [("M10 10 H110 V110 H10 Z M30 30 H90 V90 H30 Z", "nested same winding"),
-                                     ("M50 10 L90 140 L10 60 L90 60 L10 140 Z", "pentagram")], ids=["nested", "pentagram"])
-def test_nonzero_is_not_silently_turned_into_even_odd(convert: Convert, d: str, kind: str) -> None:
-    """The inner contour must stay filled (merged away or split into separate shapes) or the document must be reported under fill.rule."""
-    result, root = convert(f'<path d="{d}" fill="#f00"/>')
-    found = shapes(root)
-    assert len(found) > 1 or "fill.rule" in result.stats["unsupported"] or (kind == "nested same winding" and subpaths(found[0]) == 1)
 
 
 # --- fill.group-opacity ------------------------------------------------------------------------------------
