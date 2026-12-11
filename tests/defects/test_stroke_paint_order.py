@@ -50,7 +50,6 @@ def test_the_normal_order_stays_one_shape_with_fill_and_outline(converter: Conve
     assert solid(shape)[0] == (255, 0, 0) and outline(shape).width == 6.0
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: paint-order inherited from a group is ignored; the child is drawn with the stroke over the fill")
 @pytest.mark.parametrize("body", [
     f'<g paint-order="stroke"><rect {RECT} {PAINT}/></g>',
     f'<g paint-order="stroke"><circle cx="60" cy="60" r="30" {PAINT}/></g>',

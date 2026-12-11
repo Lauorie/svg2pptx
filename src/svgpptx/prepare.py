@@ -14,36 +14,37 @@ from typing import Tuple
 from lxml import etree
 
 from .bitmaps import BitmapConfig, BitmapStats, rewrite_bitmaps
-from .css import inline_css, normalise_font_weights
-from .clip_shapes import polys_in_clips_to_paths
 from .canvas import disable_empty_viewports, normalise_canvas
+from .clip_shapes import polys_in_clips_to_paths
 from .complexity import check_drawn, check_references
 from .complexity import check_structure as check_complexity
+from .css import inline_css, normalise_font_weights
 from .css_geometry import apply_css_geometry
 from .dashes import limit_dashes
 from .external_resources import drop_external_resources
 from .lenient import parse_svg
 from .limits import DEFAULT_LIMITS, Limits
-from .numbers import sanitise_numbers
+from .markers import tag_marked_lines
 from .nesting import NestingTooDeepError, check_limits, check_text_depth, collapse_wrappers, depth_of, split_wide_groups
-from .markers import inherit_markers, tag_marked_lines
+from .numbers import sanitise_numbers
+from .paint_cascade import resolve_paint
 from .rounded_rects import rounded_rects_to_paths
 from .shape_rules import apply_shape_rules
-from .text_encode import encode_texts
-from .text_marks import Plan
 from .text import split_stacked_texts, tag_rotated_texts
 from .text_baseline import accumulate_baseline_shifts, resolve_baselines
 from .text_bidi import write_bidi_controls
 from .text_calc import resolve_font_size_expressions
 from .text_chunks import split_positioned_texts
+from .text_encode import encode_texts
+from .text_flow import flatten_tspans
 from .text_length import apply_text_lengths
+from .text_marks import Plan
 from .text_path_pieces import rewrite_text_paths
 from .text_position import resolve_text_positions
+from .text_space import drop_undrawn_children, normalise_whitespace
 from .text_style import normalise_text_styles
 from .text_uses import inline_text_uses
-from .text_space import drop_undrawn_children, normalise_whitespace
 from .transforms import normalise_transforms
-from .text_flow import flatten_tspans
 from .tspans import inherit_text_anchor
 from .unsupported import merge, run_detectors
 from .use_cycles import drop_circular_uses
@@ -81,6 +82,8 @@ class PrepareStats:
     text_plans: Tuple[Plan, ...] = ()  # not a count: the table the text marks in the prepared SVG index (``text_marks``)
     text_clipped: int = 0         # characters of texts on a path that lie off the path: a browser does not draw them, nor does the slide
     external_dropped: int = 0     # web fonts and @import rules removed (svg2ooxml would fetch them; see ``external_resources``)
+    shapes_painted: int = 0       # shapes given their computed fill and stroke as attributes (``paint_cascade``)
+    use_targets_copied: int = 0   # use targets copied because they are drawn in differently styled places (``render_walk``)
 
 
 def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMITS) -> Tuple[str, PrepareStats]:
@@ -119,6 +122,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     sanitised = sanitise_numbers(root)  # after the CSS: style declarations are attributes now; before everything that reads numbers
     viewports = disable_empty_viewports(root)  # before anything divides by a viewBox
     check_references(root, limits)  # after the CSS (a clip-path may come from a style sheet) and the caps on filter numbers
+    paint = resolve_paint(root)  # before anything reads a fill, a stroke or an opacity: every shape carries its computed paint from here on
     uses = inline_text_uses(root, limits)  # before anything reads a text: a text drawn through <use> is an ordinary text from here on
     uses += accumulate_baseline_shifts(root)  # before any step flattens nested tspans
     on_paths = rewrite_text_paths(root)  # a text on a path is a rotated text from here on
@@ -137,7 +141,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     styled += drop_undrawn_children(root)  # before any text step: their characters are not text
     styled += normalise_whitespace(root)
     bitmaps = rewrite_bitmaps(root, cfg)
-    markers = inherit_markers(root)
+    markers = paint.markers_inherited
     tag_marked_lines(root)
     styled += split_positioned_texts(root)  # before the line and tspan steps: a chunk is an ordinary text
     split = split_stacked_texts(root)
@@ -156,7 +160,8 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     check_limits(root, limits)
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
             or baselines.rewritten or shapes.removed or transforms.changed or elliptical or external.total or collapsed or encoded.texts_marked
-            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or viewports or chunked or circular or clipped):
+            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or viewports or chunked or circular or clipped
+            or paint.changed):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
                                                    unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0
     text = etree.tostring(root, encoding="unicode")
@@ -166,4 +171,5 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
                               transforms_ignored=transforms.ignored, shapes_invalid=shapes.invalid,
                               unsupported_check_errors=check_errors, external_dropped=external.total, groups_collapsed=collapsed,
                               numbers_invalid=sanitised.invalid + canvas.invalid, numbers_clamped=sanitised.clamped, canvas_scaled=canvas.scaled, dashes_dropped=dashes,
-                              text_plans=encoded.plans, text_clipped=on_paths.clipped)
+                              text_plans=encoded.plans, text_clipped=on_paths.clipped, shapes_painted=paint.shapes_painted,
+                              use_targets_copied=paint.targets_copied)

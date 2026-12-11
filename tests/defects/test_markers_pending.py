@@ -206,7 +206,6 @@ def test_overflow_visible_shows_the_whole_marker_in_the_line_colour(convert: Con
 
 # --- defects beside rows kept supported / approximate -------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: a reference to a marker that does not exist still draws a native arrow (default triangle); the SVG draws none")
 def test_a_missing_marker_draws_nothing(convert: Convert) -> None:
     _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#missing)"'))
     (shape,) = shapes(root)
@@ -239,7 +238,6 @@ def test_a_marker_on_a_line_drawn_through_use(convert: Convert) -> None:
     assert outline(shapes(root)[0]).tail is not None
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: a marker longer than 12 line widths (21.6 px on a 1.5 px line) is neither a native end nor a clean shape: the native tail is kept and a second, reversed arrow outline is drawn")
 def test_an_oversized_marker_gives_exactly_one_arrow(convert: Convert) -> None:
     _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"', width=1.5), defs=marker(GREEN_TRIANGLE, size=16))
     found = shapes(root)

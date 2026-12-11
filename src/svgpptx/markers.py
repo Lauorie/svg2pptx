@@ -29,26 +29,6 @@ def _own_value(node: etree._Element, name: str) -> Optional[str]:
     return node.get(name)
 
 
-def inherit_markers(root: etree._Element) -> int:
-    """Copy inherited marker properties onto line-like shapes. Returns attributes written."""
-    hidden = {tag(name) for name in DEFINITIONS}
-    written = 0
-    for shape in root.iter(*(tag(name) for name in LINE_SHAPES)):
-        if any(ancestor.tag in hidden for ancestor in shape.iterancestors()):
-            continue
-        for name in MARKER_PROPERTIES:
-            if _own_value(shape, name) is not None:
-                continue
-            for ancestor in shape.iterancestors():
-                value = _own_value(ancestor, name)
-                if value is not None:
-                    if value != "none":
-                        shape.set(name, value)
-                        written += 1
-                    break
-    return written
-
-
 def tag_marked_lines(root: etree._Element) -> int:
     """Give every line-like shape with a marker a unique ``<title>``. Returns shapes tagged.
 
