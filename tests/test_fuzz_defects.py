@@ -83,6 +83,25 @@ def test_a_number_out_of_range_in_the_slide_is_clamped_after_every_repair(body: 
     assert all(100 <= size <= 400000 for size in sizes)
 
 
+def test_whatever_a_slide_fix_writes_is_clamped_afterwards(inprocess_converter: Converter, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The defect as found (a50b95a): a text fix wrote ``sz="645200"`` after the numbers had been clamped.
+
+    The fixes clamp what they write by now, so the order is held here by a fix that does not: clamping is the last step.
+    """
+    import re  # noqa: PLC0415
+
+    from svgpptx import package  # noqa: PLC0415
+    real = package.fix_slide
+
+    def careless(data: bytes, *rest: object) -> Tuple[bytes, object]:
+        fixed, fixes = real(data, *rest)
+        return re.sub(rb'sz="\d+"', b'sz="645200"', fixed), fixes
+    monkeypatch.setattr(package, "fix_slide", careless)
+    result = inprocess_converter.convert_text(doc('<text x="10" y="150" font-size="12">A</text>'), tmp_path / "out.pptx")
+    assert result.ok and result.stats["values_clamped"] >= 1 and validate(tmp_path / "out.pptx") == []
+    assert [run.get("sz") for run in slide_root(tmp_path / "out.pptx").iter(f"{A}rPr")] == ["400000"]
+
+
 # --- D25: control characters (case 878: "All strings must be XML compatible") ---------------------------------------
 
 @pytest.mark.parametrize("character", ["\x1e", "\x01", "\x0b", "\x0c", "\x1f", "￾"])
