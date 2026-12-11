@@ -1,0 +1,1756 @@
+# SVG feature-support matrix: what svgpptx supports, row by row, each status proven by tests.
+#
+# One [[feature]] per row; every key is required, no other key is allowed (acceptance/features.py):
+#   id      "<group>.<name>", unique
+#   group   one of the groups of the Task 2 brief (acceptance.features.GROUPS)
+#   status  supported   - the tests assert the DrawingML structure and the numbers the feature
+#                         determines (position, size, angle, colour; exact characters for text content)
+#           approximate - the tests assert which approximation is used and an error bound
+#           unsupported - the tests assert ConversionWarning.UNSUPPORTED_FEATURE, the id in
+#                         stats["unsupported"], the rest of the drawing intact and no rasterisation;
+#                         src/svgpptx/unsupported.py must have a detector for the id
+#           pending     - no test yet (Task 2 in progress); tests must then be empty
+#   tests   pytest node ids relative to the repository root; a parametrised test may be named
+#           without its [..] suffix to cover all its cases
+#   note    what the row covers
+#
+# Rows come from the W3C SVG 1.1 element/attribute/property indexes (acceptance/svg11_index.toml),
+# SVG 2 / CSS features real files use, and the development corpus (docs/feature-inventory.md);
+# acceptance/feature_names.toml maps every such name to its rows. Meta-tests: tests/test_feature_matrix.py.
+
+# ======== canvas: 画布与单位 ========
+
+[[feature]]
+id = "canvas.size"
+group = "canvas"
+status = "pending"
+tests = []
+note = "Root width/height in user units or px set the slide size; objects keep their position on it (root x/y are ignored)."
+
+[[feature]]
+id = "canvas.viewbox"
+group = "canvas"
+status = "pending"
+tests = []
+note = "viewBox scaling and a non-zero min-x/min-y offset, incl. content at negative coordinates. Existing test_robustness.py::test_package_opens_and_has_the_aspect_ratio_of_the_viewbox asserts the slide aspect only (no slide size, no object position)."
+
+[[feature]]
+id = "canvas.no-viewbox"
+group = "canvas"
+status = "pending"
+tests = []
+note = "Root with width/height but no viewBox."
+
+[[feature]]
+id = "canvas.no-size"
+group = "canvas"
+status = "pending"
+tests = []
+note = "Root with a viewBox but no width/height (both default to 100%)."
+
+[[feature]]
+id = "canvas.percent-size"
+group = "canvas"
+status = "pending"
+tests = []
+note = "Root width/height in % (e.g. 100%): the viewBox decides. Existing test_robustness.py::test_percentage_sized_root_uses_the_viewbox asserts the slide aspect only."
+
+[[feature]]
+id = "canvas.root-preserve-aspect-ratio"
+group = "canvas"
+status = "pending"
+tests = []
+note = "preserveAspectRatio on the root when the width/height aspect differs from the viewBox (meet/slice/none, alignment)."
+
+[[feature]]
+id = "canvas.units-user-px"
+group = "canvas"
+status = "pending"
+tests = []
+note = "Unitless lengths and px (1px = 1 user unit) on every length attribute and property."
+
+[[feature]]
+id = "canvas.units-absolute"
+group = "canvas"
+status = "pending"
+tests = []
+note = "pt, pc, mm, cm, in (and CSS Q) lengths, on the root and on elements."
+
+[[feature]]
+id = "canvas.units-font-relative"
+group = "canvas"
+status = "pending"
+tests = []
+note = "em and ex (CSS rem, ch) lengths, relative to the element's font size."
+
+[[feature]]
+id = "canvas.units-percent"
+group = "canvas"
+status = "pending"
+tests = []
+note = "% lengths on elements, relative to the viewport width, height or normalised diagonal."
+
+[[feature]]
+id = "canvas.units-viewport"
+group = "canvas"
+status = "pending"
+tests = []
+note = "CSS vw, vh, vmin, vmax lengths."
+
+[[feature]]
+id = "canvas.extreme-size"
+group = "canvas"
+status = "pending"
+tests = []
+note = "Very large or very small canvases (PowerPoint slide size limits 1 in to 56 in)."
+
+[[feature]]
+id = "canvas.outside-content"
+group = "canvas"
+status = "pending"
+tests = []
+note = "Content partly or wholly outside the viewBox (the root viewport clips it)."
+
+[[feature]]
+id = "canvas.css-background"
+group = "canvas"
+status = "pending"
+tests = []
+note = "CSS background / background-color on the root svg element (browsers paint it behind the drawing)."
+
+# ======== shapes: 基本形状 ========
+
+[[feature]]
+id = "shapes.rect"
+group = "shapes"
+status = "pending"
+tests = []
+note = "rect x, y, width, height."
+
+[[feature]]
+id = "shapes.rect-rounded"
+group = "shapes"
+status = "pending"
+tests = []
+note = "rect rx/ry, incl. only one given (the other copies it) and values clamped to half the width/height."
+
+[[feature]]
+id = "shapes.circle"
+group = "shapes"
+status = "pending"
+tests = []
+note = "circle cx, cy, r."
+
+[[feature]]
+id = "shapes.ellipse"
+group = "shapes"
+status = "pending"
+tests = []
+note = "ellipse cx, cy, rx, ry (SVG 2: rx/ry auto)."
+
+[[feature]]
+id = "shapes.line"
+group = "shapes"
+status = "pending"
+tests = []
+note = "line x1, y1, x2, y2."
+
+[[feature]]
+id = "shapes.polyline"
+group = "shapes"
+status = "pending"
+tests = []
+note = "polyline points (open)."
+
+[[feature]]
+id = "shapes.polygon"
+group = "shapes"
+status = "pending"
+tests = []
+note = "polygon points (closed)."
+
+[[feature]]
+id = "shapes.degenerate"
+group = "shapes"
+status = "pending"
+tests = []
+note = "Zero-sized shapes (width/height/r/rx = 0) draw nothing; negative sizes are errors; an odd number of point coordinates."
+
+[[feature]]
+id = "shapes.geometry-properties"
+group = "shapes"
+status = "pending"
+tests = []
+note = "SVG 2 geometry properties set through CSS: x, y, width, height, cx, cy, r, rx, ry, d (the corpus sets rx/ry in style sheets)."
+
+# ======== path: 路径命令 ========
+
+[[feature]]
+id = "path.moveto"
+group = "path"
+status = "pending"
+tests = []
+note = "M/m, incl. the implicit lineto of further coordinate pairs."
+
+[[feature]]
+id = "path.lineto"
+group = "path"
+status = "pending"
+tests = []
+note = "L/l. Existing test_robustness.py::test_polygon_with_many_segments_is_not_refitted_into_curves asserts segment counts only (no coordinates)."
+
+[[feature]]
+id = "path.horizontal"
+group = "path"
+status = "pending"
+tests = []
+note = "H/h."
+
+[[feature]]
+id = "path.vertical"
+group = "path"
+status = "pending"
+tests = []
+note = "V/v."
+
+[[feature]]
+id = "path.cubic"
+group = "path"
+status = "pending"
+tests = []
+note = "C/c."
+
+[[feature]]
+id = "path.smooth-cubic"
+group = "path"
+status = "pending"
+tests = []
+note = "S/s (first control point reflected)."
+
+[[feature]]
+id = "path.quadratic"
+group = "path"
+status = "pending"
+tests = []
+note = "Q/q."
+
+[[feature]]
+id = "path.smooth-quadratic"
+group = "path"
+status = "pending"
+tests = []
+note = "T/t (control point reflected)."
+
+[[feature]]
+id = "path.arc"
+group = "path"
+status = "pending"
+tests = []
+note = "A/a: radii, x-axis rotation, large-arc and sweep flags; radii too small are scaled up, zero radii draw a line."
+
+[[feature]]
+id = "path.closepath"
+group = "path"
+status = "pending"
+tests = []
+note = "Z/z, and the current point after it (next subpath starts at the subpath start)."
+
+[[feature]]
+id = "path.subpaths"
+group = "path"
+status = "pending"
+tests = []
+note = "Several subpaths in one d: holes and disjoint parts."
+
+[[feature]]
+id = "path.number-syntax"
+group = "path"
+status = "pending"
+tests = []
+note = "Compact path syntax: no separators (M0-1.5.5), exponents, repeated implicit commands, arc flags written without separators."
+
+[[feature]]
+id = "path.error-recovery"
+group = "path"
+status = "pending"
+tests = []
+note = "A d with an error renders up to the error (SVG 1.1 F.2); an empty or missing d draws nothing."
+
+# ======== transform: 变换 ========
+
+[[feature]]
+id = "transform.translate"
+group = "transform"
+status = "pending"
+tests = []
+note = "translate(tx [ty])."
+
+[[feature]]
+id = "transform.scale"
+group = "transform"
+status = "pending"
+tests = []
+note = "scale(s) and scale(sx sy), incl. negative factors (mirroring)."
+
+[[feature]]
+id = "transform.rotate"
+group = "transform"
+status = "pending"
+tests = []
+note = "rotate(a) and rotate(a cx cy) on shapes and groups."
+
+[[feature]]
+id = "transform.skewX"
+group = "transform"
+status = "pending"
+tests = []
+note = "skewX(a)."
+
+[[feature]]
+id = "transform.skewY"
+group = "transform"
+status = "pending"
+tests = []
+note = "skewY(a)."
+
+[[feature]]
+id = "transform.matrix"
+group = "transform"
+status = "pending"
+tests = []
+note = "matrix(a b c d e f)."
+
+[[feature]]
+id = "transform.list"
+group = "transform"
+status = "pending"
+tests = []
+note = "Transform lists and nested group transforms compose right to left."
+
+[[feature]]
+id = "transform.css-transform"
+group = "transform"
+status = "pending"
+tests = []
+note = "CSS transform property (style attribute or sheet) with units: rotate(45deg), translateX(), scale() (SVG 2)."
+
+[[feature]]
+id = "transform.origin"
+group = "transform"
+status = "pending"
+tests = []
+note = "transform-origin and transform-box (SVG 2 / CSS)."
+
+# ======== stroke: 描边 ========
+
+[[feature]]
+id = "stroke.paint"
+group = "stroke"
+status = "pending"
+tests = []
+note = "stroke colour (solid), incl. stroke=none and no stroke."
+
+[[feature]]
+id = "stroke.width"
+group = "stroke"
+status = "pending"
+tests = []
+note = "stroke-width, incl. under scale transforms."
+
+[[feature]]
+id = "stroke.opacity"
+group = "stroke"
+status = "pending"
+tests = []
+note = "stroke-opacity."
+
+[[feature]]
+id = "stroke.dasharray"
+group = "stroke"
+status = "pending"
+tests = []
+note = "stroke-dasharray, incl. an odd number of values (repeated), percentages and zero-length dashes."
+
+[[feature]]
+id = "stroke.dashoffset"
+group = "stroke"
+status = "pending"
+tests = []
+note = "stroke-dashoffset."
+
+[[feature]]
+id = "stroke.linecap"
+group = "stroke"
+status = "pending"
+tests = []
+note = "stroke-linecap butt, round, square."
+
+[[feature]]
+id = "stroke.linejoin"
+group = "stroke"
+status = "pending"
+tests = []
+note = "stroke-linejoin miter, round, bevel (SVG 2 miter-clip, arcs)."
+
+[[feature]]
+id = "stroke.miterlimit"
+group = "stroke"
+status = "pending"
+tests = []
+note = "stroke-miterlimit."
+
+[[feature]]
+id = "stroke.gradient"
+group = "stroke"
+status = "pending"
+tests = []
+note = "Stroke painted with a gradient or a pattern."
+
+[[feature]]
+id = "stroke.vector-effect"
+group = "stroke"
+status = "pending"
+tests = []
+note = "vector-effect: non-scaling-stroke."
+
+[[feature]]
+id = "stroke.path-length"
+group = "stroke"
+status = "pending"
+tests = []
+note = "pathLength (scales dash lengths and offsets)."
+
+[[feature]]
+id = "stroke.paint-order"
+group = "stroke"
+status = "pending"
+tests = []
+note = "paint-order (SVG 2): stroke below the fill, on shapes and on text."
+
+# ======== fill: 填充 ========
+
+[[feature]]
+id = "fill.solid"
+group = "fill"
+status = "pending"
+tests = []
+note = "fill colour, incl. the default black and fill=none."
+
+[[feature]]
+id = "fill.color-syntax"
+group = "fill"
+status = "pending"
+tests = []
+note = "#rgb, #rrggbb, #rgba, #rrggbbaa, rgb(), rgba(), hsl(), hsla(), named colours, transparent, CSS Color 4 functions."
+
+[[feature]]
+id = "fill.currentcolor"
+group = "fill"
+status = "pending"
+tests = []
+note = "currentColor resolves to the inherited color property."
+
+[[feature]]
+id = "fill.opacity"
+group = "fill"
+status = "pending"
+tests = []
+note = "fill-opacity."
+
+[[feature]]
+id = "fill.group-opacity"
+group = "fill"
+status = "pending"
+tests = []
+note = "opacity on a shape and on a group (a group's opacity applies to the group composited as a whole)."
+
+[[feature]]
+id = "fill.rule"
+group = "fill"
+status = "pending"
+tests = []
+note = "fill-rule nonzero / evenodd on self-intersecting paths and holes."
+
+[[feature]]
+id = "fill.linear-gradient"
+group = "fill"
+status = "pending"
+tests = []
+note = "linearGradient x1, y1, x2, y2 in objectBoundingBox units with its stops. Existing test_robustness.py::test_linear_gradient_direction asserts the angle only (no stop colours or positions)."
+
+[[feature]]
+id = "fill.gradient-userspace"
+group = "fill"
+status = "pending"
+tests = []
+note = "gradientUnits=userSpaceOnUse on linear and radial gradients."
+
+[[feature]]
+id = "fill.radial-gradient"
+group = "fill"
+status = "pending"
+tests = []
+note = "radialGradient cx, cy, r, fx, fy (SVG 2 fr)."
+
+[[feature]]
+id = "fill.gradient-stops"
+group = "fill"
+status = "pending"
+tests = []
+note = "stop offset (clamped, monotonic), stop-color, stop-opacity, incl. from CSS."
+
+[[feature]]
+id = "fill.gradient-spread"
+group = "fill"
+status = "pending"
+tests = []
+note = "spreadMethod pad, reflect, repeat."
+
+[[feature]]
+id = "fill.gradient-transform"
+group = "fill"
+status = "pending"
+tests = []
+note = "gradientTransform."
+
+[[feature]]
+id = "fill.gradient-href"
+group = "fill"
+status = "pending"
+tests = []
+note = "A gradient inheriting stops and attributes from another through href."
+
+[[feature]]
+id = "fill.pattern"
+group = "fill"
+status = "pending"
+tests = []
+note = "pattern fill: patternUnits, patternContentUnits, patternTransform, viewBox, nested and inherited patterns."
+
+[[feature]]
+id = "fill.paint-fallback"
+group = "fill"
+status = "pending"
+tests = []
+note = "url(#id) with a fallback colour, and a reference to a missing paint server."
+
+[[feature]]
+id = "fill.icc-color"
+group = "fill"
+status = "pending"
+tests = []
+note = "icc-color() paint and the color-profile element/property."
+
+[[feature]]
+id = "fill.color-interpolation"
+group = "fill"
+status = "pending"
+tests = []
+note = "color-interpolation linearRGB on gradients."
+
+[[feature]]
+id = "fill.context-paint"
+group = "fill"
+status = "pending"
+tests = []
+note = "SVG 2 context-fill / context-stroke (markers take the line's paint)."
+
+[[feature]]
+id = "fill.mesh-gradient"
+group = "fill"
+status = "pending"
+tests = []
+note = "meshgradient / meshrow / meshpatch (SVG 2 draft, written by Inkscape)."
+
+# ======== markers: 标记 ========
+
+[[feature]]
+id = "markers.marker-end"
+group = "markers"
+status = "pending"
+tests = []
+note = "marker-end on line, path, polyline: a native tailEnd at the end of the line, of the marker's size and colour."
+
+[[feature]]
+id = "markers.marker-start"
+group = "markers"
+status = "pending"
+tests = []
+note = "marker-start: a native headEnd at the start of the line."
+
+[[feature]]
+id = "markers.marker-mid"
+group = "markers"
+status = "pending"
+tests = []
+note = "marker-mid on interior vertices."
+
+[[feature]]
+id = "markers.shorthand"
+group = "markers"
+status = "pending"
+tests = []
+note = "The marker property sets marker-start, marker-mid and marker-end."
+
+[[feature]]
+id = "markers.arrowhead-shapes"
+group = "markers"
+status = "pending"
+tests = []
+note = "Marker drawings recognised as native line ends: triangle, stealth, arrow, oval, diamond."
+
+[[feature]]
+id = "markers.other-shapes"
+group = "markers"
+status = "pending"
+tests = []
+note = "Markers a native line end cannot express (another colour, another drawing) stay as their own shape at the line's end."
+
+[[feature]]
+id = "markers.orient"
+group = "markers"
+status = "pending"
+tests = []
+note = "orient auto, auto-start-reverse, fixed angles."
+
+[[feature]]
+id = "markers.sizing"
+group = "markers"
+status = "pending"
+tests = []
+note = "The marker element: markerUnits, markerWidth/markerHeight, refX/refY, viewBox, preserveAspectRatio."
+
+[[feature]]
+id = "markers.on-curves"
+group = "markers"
+status = "pending"
+tests = []
+note = "Markers on curved path ends, polylines and polygons: direction from the end tangent."
+
+[[feature]]
+id = "markers.inherited"
+group = "markers"
+status = "pending"
+tests = []
+note = "marker-* set on a group or through CSS reaches the lines."
+
+[[feature]]
+id = "markers.overflow"
+group = "markers"
+status = "pending"
+tests = []
+note = "overflow on a marker (clipping to the marker viewport)."
+
+# ======== text: 文字 ========
+
+[[feature]]
+id = "text.position"
+group = "text"
+status = "pending"
+tests = []
+note = "x, y of a text with single values."
+
+[[feature]]
+id = "text.anchor"
+group = "text"
+status = "pending"
+tests = []
+note = "text-anchor start, middle, end, incl. inherited and from CSS."
+
+[[feature]]
+id = "text.dominant-baseline"
+group = "text"
+status = "pending"
+tests = []
+note = "dominant-baseline: auto, middle, central, hanging, text-before-edge, text-after-edge, mathematical, ideographic."
+
+[[feature]]
+id = "text.alignment-baseline"
+group = "text"
+status = "pending"
+tests = []
+note = "alignment-baseline on tspans."
+
+[[feature]]
+id = "text.baseline-shift"
+group = "text"
+status = "pending"
+tests = []
+note = "baseline-shift sub, super, lengths, percentages (CSS vertical-align)."
+
+[[feature]]
+id = "text.sub-superscript-dy"
+group = "text"
+status = "pending"
+tests = []
+note = "An inline tspan shifted with dy as a sub- or superscript in one text box."
+
+[[feature]]
+id = "text.tspan-lines"
+group = "text"
+status = "pending"
+tests = []
+note = "Lines stacked with tspan x + dy (or y): one box per line at its own position."
+
+[[feature]]
+id = "text.tspan-inline-style"
+group = "text"
+status = "pending"
+tests = []
+note = "Inline tspans with their own fill, weight, style, size (nested too): runs of one text box."
+
+[[feature]]
+id = "text.tspan-positioning"
+group = "text"
+status = "pending"
+tests = []
+note = "x/y/dx/dy lists per character and dx gaps on inline tspans."
+
+[[feature]]
+id = "text.rotate-attribute"
+group = "text"
+status = "pending"
+tests = []
+note = "The per-glyph rotate attribute."
+
+[[feature]]
+id = "text.rotation"
+group = "text"
+status = "pending"
+tests = []
+note = "Text under a rotate transform, incl. around a centre."
+
+[[feature]]
+id = "text.transformed"
+group = "text"
+status = "pending"
+tests = []
+note = "Text under scale, skew and matrix transforms."
+
+[[feature]]
+id = "text.font-family"
+group = "text"
+status = "pending"
+tests = []
+note = "font-family lists, quoted names, generic families, fonts that are not installed."
+
+[[feature]]
+id = "text.font-size"
+group = "text"
+status = "pending"
+tests = []
+note = "font-size in px, pt, em, %, keywords; inherited."
+
+[[feature]]
+id = "text.font-weight"
+group = "text"
+status = "pending"
+tests = []
+note = "font-weight normal, bold, bolder, lighter, 100-900."
+
+[[feature]]
+id = "text.font-style"
+group = "text"
+status = "pending"
+tests = []
+note = "font-style italic, oblique."
+
+[[feature]]
+id = "text.font-variant"
+group = "text"
+status = "pending"
+tests = []
+note = "font-variant small-caps (and the CSS font-variant-* / font-feature-settings longhands)."
+
+[[feature]]
+id = "text.font-stretch"
+group = "text"
+status = "pending"
+tests = []
+note = "font-stretch."
+
+[[feature]]
+id = "text.font-size-adjust"
+group = "text"
+status = "pending"
+tests = []
+note = "font-size-adjust."
+
+[[feature]]
+id = "text.font-shorthand"
+group = "text"
+status = "pending"
+tests = []
+note = "The CSS font shorthand."
+
+[[feature]]
+id = "text.decoration"
+group = "text"
+status = "pending"
+tests = []
+note = "text-decoration underline, overline, line-through (and the CSS text-decoration-* longhands)."
+
+[[feature]]
+id = "text.letter-spacing"
+group = "text"
+status = "pending"
+tests = []
+note = "letter-spacing."
+
+[[feature]]
+id = "text.word-spacing"
+group = "text"
+status = "pending"
+tests = []
+note = "word-spacing."
+
+[[feature]]
+id = "text.kerning"
+group = "text"
+status = "pending"
+tests = []
+note = "kerning (SVG 1.1) and CSS font-kerning."
+
+[[feature]]
+id = "text.text-length"
+group = "text"
+status = "pending"
+tests = []
+note = "textLength with lengthAdjust spacing / spacingAndGlyphs."
+
+[[feature]]
+id = "text.writing-mode"
+group = "text"
+status = "pending"
+tests = []
+note = "writing-mode (lr, tb, vertical-rl, ...), CSS text-orientation, glyph-orientation-horizontal/vertical."
+
+[[feature]]
+id = "text.bidi"
+group = "text"
+status = "pending"
+tests = []
+note = "direction, unicode-bidi; Hebrew and Arabic right-to-left text."
+
+[[feature]]
+id = "text.text-path"
+group = "text"
+status = "pending"
+tests = []
+note = "textPath with href or path, startOffset, method, spacing, side."
+
+[[feature]]
+id = "text.tref"
+group = "text"
+status = "pending"
+tests = []
+note = "tref (SVG 1.1; removed in SVG 2)."
+
+[[feature]]
+id = "text.alt-glyph"
+group = "text"
+status = "pending"
+tests = []
+note = "altGlyph, altGlyphDef, altGlyphItem, glyphRef."
+
+[[feature]]
+id = "text.svg-fonts"
+group = "text"
+status = "pending"
+tests = []
+note = "SVG fonts: font, font-face (+ -src, -uri, -format, -name), glyph, missing-glyph, hkern, vkern and their attributes."
+
+[[feature]]
+id = "text.whitespace-collapse"
+group = "text"
+status = "supported"
+tests = [
+    "tests/test_text.py::test_space_after_an_inline_span_survives_indented_source",
+    "tests/test_units.py::test_whitespace_is_collapsed_and_trimmed_like_svg_renders_it",
+]
+note = "Default whitespace handling: newlines and runs of spaces collapse to one space, leading and trailing whitespace removed."
+
+[[feature]]
+id = "text.xml-space-preserve"
+group = "text"
+status = "pending"
+tests = []
+note = "xml:space=preserve keeps every space."
+
+[[feature]]
+id = "text.white-space-css"
+group = "text"
+status = "pending"
+tests = []
+note = "CSS white-space (pre, nowrap, ...) (SVG 2)."
+
+[[feature]]
+id = "text.line-height"
+group = "text"
+status = "pending"
+tests = []
+note = "CSS line-height (no effect on SVG 1.1 text; SVG 2 only with inline-size)."
+
+[[feature]]
+id = "text.inline-size"
+group = "text"
+status = "pending"
+tests = []
+note = "SVG 2 auto-wrapped text: inline-size, shape-inside, shape-padding."
+
+[[feature]]
+id = "text.text-transform"
+group = "text"
+status = "pending"
+tests = []
+note = "CSS text-transform (uppercase, lowercase, capitalize)."
+
+[[feature]]
+id = "text.fill-and-stroke"
+group = "text"
+status = "pending"
+tests = []
+note = "Text fill colour and opacity, gradient fill, stroke (outlined text)."
+
+[[feature]]
+id = "text.characters-alphabetic"
+group = "text"
+status = "pending"
+tests = []
+note = "ASCII, Latin-1 and Latin Extended, Greek, Cyrillic, general punctuation: every character reaches the slide."
+
+[[feature]]
+id = "text.cjk"
+group = "text"
+status = "pending"
+tests = []
+note = "Chinese, Japanese and Korean characters and full-width punctuation; East Asian font fallback."
+
+[[feature]]
+id = "text.symbols"
+group = "text"
+status = "pending"
+tests = []
+note = "Arrows, mathematical symbols and alphanumerics (incl. outside the BMP), super/subscript characters, enclosed alphanumerics, box drawing, dingbats."
+
+[[feature]]
+id = "text.emoji"
+group = "text"
+status = "pending"
+tests = []
+note = "Emoji."
+
+[[feature]]
+id = "text.combining"
+group = "text"
+status = "pending"
+tests = []
+note = "Combining marks stay with their base character."
+
+[[feature]]
+id = "text.private-use"
+group = "text"
+status = "pending"
+tests = []
+note = "Private-use characters in the source (the converter itself uses U+E000/U+E001 as internal marks)."
+
+# ======== bitmaps: 位图 ========
+
+[[feature]]
+id = "bitmaps.format-png"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "PNG data URIs."
+
+[[feature]]
+id = "bitmaps.format-jpeg"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "JPEG data URIs."
+
+[[feature]]
+id = "bitmaps.format-gif"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "GIF data URIs (first frame)."
+
+[[feature]]
+id = "bitmaps.format-other"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "WebP, BMP, TIFF, AVIF data URIs (formats PowerPoint may not read)."
+
+[[feature]]
+id = "bitmaps.format-svg"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "data:image/svg+xml: an SVG drawn as an image."
+
+[[feature]]
+id = "bitmaps.transparency"
+group = "bitmaps"
+status = "supported"
+tests = [
+    "tests/test_bitmaps.py::test_transparency_of_an_embedded_png_is_kept",
+]
+note = "The alpha channel of an embedded PNG is kept."
+
+[[feature]]
+id = "bitmaps.placement"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "image x, y, width, height (SVG 2: missing width/height mean the intrinsic size)."
+
+[[feature]]
+id = "bitmaps.par-meet"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "preserveAspectRatio meet with every alignment (default xMidYMid meet)."
+
+[[feature]]
+id = "bitmaps.par-slice"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "preserveAspectRatio slice: the bitmap is cropped to the box."
+
+[[feature]]
+id = "bitmaps.par-none"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "preserveAspectRatio none: the bitmap is stretched to the box."
+
+[[feature]]
+id = "bitmaps.clip"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "clip-path with a rectangle on an image crops the bitmap."
+
+[[feature]]
+id = "bitmaps.clip-other"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "Non-rectangular clip paths on an image."
+
+[[feature]]
+id = "bitmaps.transform-affine"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "translate, scale (incl. mirroring) and rotate on an image."
+
+[[feature]]
+id = "bitmaps.transform-skew"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "skew on an image (baked into the bitmap with transparent corners)."
+
+[[feature]]
+id = "bitmaps.via-use"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "An image placed through use."
+
+[[feature]]
+id = "bitmaps.resample"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "Oversized bitmaps are resampled to their display size."
+
+[[feature]]
+id = "bitmaps.opacity"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "opacity on an image."
+
+[[feature]]
+id = "bitmaps.image-rendering"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "image-rendering (pixelated / optimizeSpeed) on scaled-up bitmaps."
+
+[[feature]]
+id = "bitmaps.external-href"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "href to a file or URL instead of embedded data: dropped with a warning (never read)."
+
+[[feature]]
+id = "bitmaps.corrupt-data"
+group = "bitmaps"
+status = "pending"
+tests = []
+note = "Embedded data that does not decode: warning, rest of the drawing kept."
+
+# ======== structure: 结构 ========
+
+[[feature]]
+id = "structure.group"
+group = "structure"
+status = "pending"
+tests = []
+note = "g: presentation attributes inherited by the children; groups as DrawingML groups or flattened."
+
+[[feature]]
+id = "structure.use"
+group = "structure"
+status = "pending"
+tests = []
+note = "use of shapes and groups by id with x/y (and width/height for symbol/svg)."
+
+[[feature]]
+id = "structure.plain-href"
+group = "structure"
+status = "pending"
+tests = []
+note = "SVG 2 href without the xlink namespace (use, image, gradients, pattern, textPath, a)."
+
+[[feature]]
+id = "structure.symbol"
+group = "structure"
+status = "pending"
+tests = []
+note = "symbol with viewBox and preserveAspectRatio, instantiated by use."
+
+[[feature]]
+id = "structure.defs"
+group = "structure"
+status = "pending"
+tests = []
+note = "Content of defs is not drawn by itself."
+
+[[feature]]
+id = "structure.switch"
+group = "structure"
+status = "pending"
+tests = []
+note = "switch with requiredFeatures, requiredExtensions, systemLanguage."
+
+[[feature]]
+id = "structure.a"
+group = "structure"
+status = "pending"
+tests = []
+note = "Links: the content of a is drawn (the link kept or dropped)."
+
+[[feature]]
+id = "structure.nested-svg"
+group = "structure"
+status = "pending"
+tests = []
+note = "Nested svg with x, y, width, height, viewBox (clips to its viewport)."
+
+[[feature]]
+id = "structure.references"
+group = "structure"
+status = "pending"
+tests = []
+note = "References by id (url(#id), href=#id): forward references, missing targets, circular use."
+
+[[feature]]
+id = "structure.external-references"
+group = "structure"
+status = "pending"
+tests = []
+note = "use or other href to another file: not fetched."
+
+[[feature]]
+id = "structure.core-attributes"
+group = "structure"
+status = "pending"
+tests = []
+note = "id, xml:base, xml:lang, lang, tabindex: no drawing effect."
+
+# ======== clip_mask: 裁剪与蒙版 ========
+
+[[feature]]
+id = "clip_mask.clip-path"
+group = "clip_mask"
+status = "pending"
+tests = []
+note = "clipPath with one rectangle on shapes and groups."
+
+[[feature]]
+id = "clip_mask.clip-path-complex"
+group = "clip_mask"
+status = "pending"
+tests = []
+note = "clipPath with paths, text, several children, transforms, or a clip-path of its own."
+
+[[feature]]
+id = "clip_mask.clip-path-units"
+group = "clip_mask"
+status = "pending"
+tests = []
+note = "clipPathUnits=objectBoundingBox."
+
+[[feature]]
+id = "clip_mask.clip-rule"
+group = "clip_mask"
+status = "pending"
+tests = []
+note = "clip-rule nonzero / evenodd."
+
+[[feature]]
+id = "clip_mask.mask"
+group = "clip_mask"
+status = "pending"
+tests = []
+note = "mask: maskUnits, maskContentUnits, luminance masking."
+
+[[feature]]
+id = "clip_mask.mask-type"
+group = "clip_mask"
+status = "pending"
+tests = []
+note = "SVG 2 / CSS mask-type alpha."
+
+[[feature]]
+id = "clip_mask.overflow"
+group = "clip_mask"
+status = "pending"
+tests = []
+note = "overflow and the CSS clip property on svg, symbol, pattern and marker viewports."
+
+[[feature]]
+id = "clip_mask.css-clip-shapes"
+group = "clip_mask"
+status = "pending"
+tests = []
+note = "CSS clip-path basic shapes: inset(), circle(), ellipse(), polygon()."
+
+# ======== filters: 滤镜 ========
+
+[[feature]]
+id = "filters.region"
+group = "filters"
+status = "pending"
+tests = []
+note = "The filter element and property: x, y, width, height, filterUnits, primitiveUnits, filterRes; the primitive graph (in, in2, result); a filter on a group."
+
+[[feature]]
+id = "filters.shadow-idiom"
+group = "filters"
+status = "pending"
+tests = []
+note = "The common drop-shadow idiom (feGaussianBlur + feOffset + feFlood/feComposite + feMerge)."
+
+[[feature]]
+id = "filters.feBlend"
+group = "filters"
+status = "pending"
+tests = []
+note = "feBlend modes."
+
+[[feature]]
+id = "filters.feColorMatrix"
+group = "filters"
+status = "pending"
+tests = []
+note = "feColorMatrix matrix, saturate, hueRotate, luminanceToAlpha."
+
+[[feature]]
+id = "filters.feComponentTransfer"
+group = "filters"
+status = "pending"
+tests = []
+note = "feComponentTransfer with feFuncR/G/B/A."
+
+[[feature]]
+id = "filters.feComposite"
+group = "filters"
+status = "pending"
+tests = []
+note = "feComposite operators incl. arithmetic."
+
+[[feature]]
+id = "filters.feConvolveMatrix"
+group = "filters"
+status = "pending"
+tests = []
+note = "feConvolveMatrix."
+
+[[feature]]
+id = "filters.feDiffuseLighting"
+group = "filters"
+status = "pending"
+tests = []
+note = "feDiffuseLighting."
+
+[[feature]]
+id = "filters.feDisplacementMap"
+group = "filters"
+status = "pending"
+tests = []
+note = "feDisplacementMap."
+
+[[feature]]
+id = "filters.feDropShadow"
+group = "filters"
+status = "pending"
+tests = []
+note = "feDropShadow (Filter Effects 1 / SVG 2)."
+
+[[feature]]
+id = "filters.feFlood"
+group = "filters"
+status = "pending"
+tests = []
+note = "feFlood with flood-color, flood-opacity."
+
+[[feature]]
+id = "filters.feGaussianBlur"
+group = "filters"
+status = "pending"
+tests = []
+note = "feGaussianBlur."
+
+[[feature]]
+id = "filters.feImage"
+group = "filters"
+status = "pending"
+tests = []
+note = "feImage."
+
+[[feature]]
+id = "filters.feMerge"
+group = "filters"
+status = "pending"
+tests = []
+note = "feMerge with feMergeNode."
+
+[[feature]]
+id = "filters.feMorphology"
+group = "filters"
+status = "pending"
+tests = []
+note = "feMorphology erode / dilate."
+
+[[feature]]
+id = "filters.feOffset"
+group = "filters"
+status = "pending"
+tests = []
+note = "feOffset."
+
+[[feature]]
+id = "filters.feSpecularLighting"
+group = "filters"
+status = "pending"
+tests = []
+note = "feSpecularLighting."
+
+[[feature]]
+id = "filters.feTile"
+group = "filters"
+status = "pending"
+tests = []
+note = "feTile."
+
+[[feature]]
+id = "filters.feTurbulence"
+group = "filters"
+status = "pending"
+tests = []
+note = "feTurbulence."
+
+[[feature]]
+id = "filters.light-sources"
+group = "filters"
+status = "pending"
+tests = []
+note = "feDistantLight, fePointLight, feSpotLight and lighting-color."
+
+[[feature]]
+id = "filters.css-filter-functions"
+group = "filters"
+status = "pending"
+tests = []
+note = "CSS filter functions: blur(), drop-shadow(), grayscale(), ..."
+
+[[feature]]
+id = "filters.color-interpolation-filters"
+group = "filters"
+status = "pending"
+tests = []
+note = "color-interpolation-filters."
+
+[[feature]]
+id = "filters.enable-background"
+group = "filters"
+status = "pending"
+tests = []
+note = "enable-background and the BackgroundImage input."
+
+[[feature]]
+id = "filters.blend-modes"
+group = "filters"
+status = "pending"
+tests = []
+note = "CSS mix-blend-mode and isolation."
+
+# ======== css: CSS ========
+
+[[feature]]
+id = "css.style-attribute"
+group = "css"
+status = "pending"
+tests = []
+note = "Declarations in style attributes."
+
+[[feature]]
+id = "css.style-element"
+group = "css"
+status = "pending"
+tests = []
+note = "style elements: several sheets, CDATA, comments, media and type attributes."
+
+[[feature]]
+id = "css.selector-type"
+group = "css"
+status = "pending"
+tests = []
+note = "Type selectors."
+
+[[feature]]
+id = "css.selector-class"
+group = "css"
+status = "pending"
+tests = []
+note = "Class selectors (class attribute with several classes)."
+
+[[feature]]
+id = "css.selector-id"
+group = "css"
+status = "pending"
+tests = []
+note = "Id selectors."
+
+[[feature]]
+id = "css.selector-universal"
+group = "css"
+status = "pending"
+tests = []
+note = "The universal selector *."
+
+[[feature]]
+id = "css.selector-attribute"
+group = "css"
+status = "pending"
+tests = []
+note = "Attribute selectors [a], [a=v], ..."
+
+[[feature]]
+id = "css.selector-pseudo-class"
+group = "css"
+status = "pending"
+tests = []
+note = ":first-child, :nth-child(), :not(), and dynamic ones like :hover (never match a static drawing)."
+
+[[feature]]
+id = "css.selector-pseudo-element"
+group = "css"
+status = "pending"
+tests = []
+note = "::before / ::after and the like (no effect on SVG)."
+
+[[feature]]
+id = "css.combinator-descendant"
+group = "css"
+status = "pending"
+tests = []
+note = "The descendant combinator."
+
+[[feature]]
+id = "css.combinator-child"
+group = "css"
+status = "pending"
+tests = []
+note = "The child combinator >."
+
+[[feature]]
+id = "css.combinator-sibling"
+group = "css"
+status = "pending"
+tests = []
+note = "The sibling combinators + and ~."
+
+[[feature]]
+id = "css.cascade"
+group = "css"
+status = "pending"
+tests = []
+note = "Specificity, source order, !important; presentation attribute < sheet < style attribute."
+
+[[feature]]
+id = "css.inheritance"
+group = "css"
+status = "pending"
+tests = []
+note = "Inherited properties and the inherit keyword."
+
+[[feature]]
+id = "css.at-import"
+group = "css"
+status = "pending"
+tests = []
+note = "@import (e.g. web fonts): not fetched."
+
+[[feature]]
+id = "css.at-media"
+group = "css"
+status = "pending"
+tests = []
+note = "@media rules."
+
+[[feature]]
+id = "css.at-font-face"
+group = "css"
+status = "pending"
+tests = []
+note = "@font-face web fonts."
+
+[[feature]]
+id = "css.at-other"
+group = "css"
+status = "pending"
+tests = []
+note = "@charset, @namespace, @supports, @page, @layer."
+
+[[feature]]
+id = "css.custom-properties"
+group = "css"
+status = "pending"
+tests = []
+note = "Custom properties and var()."
+
+[[feature]]
+id = "css.calc"
+group = "css"
+status = "pending"
+tests = []
+note = "calc() in lengths."
+
+[[feature]]
+id = "css.non-svg-properties"
+group = "css"
+status = "pending"
+tests = []
+note = "CSS properties without SVG meaning (e.g. text-align) are ignored without harm."
+
+# ======== parsing: 容错解析 ========
+
+[[feature]]
+id = "parsing.lenient-recovery"
+group = "parsing"
+status = "pending"
+tests = []
+note = "A document that is not well-formed is parsed as a browser shows it (HTML5 rules), with XML_RECOVERED."
+
+[[feature]]
+id = "parsing.html-entities"
+group = "parsing"
+status = "supported"
+tests = [
+    "tests/test_robustness.py::test_html_entity_does_not_lose_the_rest_of_the_drawing",
+]
+note = "HTML named entities (&times;) that XML does not define are decoded; nothing after them is lost."
+
+[[feature]]
+id = "parsing.mismatched-tags"
+group = "parsing"
+status = "supported"
+tests = [
+    "tests/test_robustness.py::test_mismatched_tag_does_not_lose_the_rest_of_the_drawing",
+]
+note = "Mismatched or unclosed tags do not lose the rest of the drawing."
+
+[[feature]]
+id = "parsing.broken-attributes"
+group = "parsing"
+status = "pending"
+tests = []
+note = "A missing attribute quote or a malformed attribute does not lose the rest of the drawing. Existing test_robustness.py::test_missing_attribute_quote_does_not_lose_the_rest_of_the_drawing asserts presence only (no positions)."
+
+[[feature]]
+id = "parsing.unusable-input"
+group = "parsing"
+status = "supported"
+tests = [
+    "tests/test_robustness.py::test_unusable_input_fails_with_a_code_and_writes_nothing",
+]
+note = "Input that is not SVG, is empty, truncated or has only definitions fails with a code (INVALID_SVG / EMPTY_SVG) and writes nothing."
+
+[[feature]]
+id = "parsing.external-entities"
+group = "parsing"
+status = "supported"
+tests = [
+    "tests/test_robustness.py::test_external_entity_is_not_resolved",
+]
+note = "External entities (XXE) are never resolved."
+
+[[feature]]
+id = "parsing.internal-entities"
+group = "parsing"
+status = "pending"
+tests = []
+note = "Entities declared in an internal DOCTYPE subset (Illustrator exports)."
+
+[[feature]]
+id = "parsing.encoding"
+group = "parsing"
+status = "pending"
+tests = []
+note = "XML declaration with a non-UTF-8 encoding; non-UTF-8 bytes fail with NOT_UTF8 (test_robustness.py::test_input_that_is_not_utf8_fails_with_a_code pins the code; whether a declared Latin-1 file should convert is open)."
+
+[[feature]]
+id = "parsing.byte-order-mark"
+group = "parsing"
+status = "pending"
+tests = []
+note = "A UTF-8 byte-order mark (convert_file strips it; convert_text does not)."
+
+[[feature]]
+id = "parsing.missing-namespace"
+group = "parsing"
+status = "pending"
+tests = []
+note = "An svg root without xmlns."
+
+[[feature]]
+id = "parsing.foreign-namespaces"
+group = "parsing"
+status = "pending"
+tests = []
+note = "Elements and attributes of other namespaces (Inkscape, sodipodi, data-*, aria-*) are ignored."
+
+[[feature]]
+id = "parsing.comments-and-pis"
+group = "parsing"
+status = "pending"
+tests = []
+note = "Comments and processing instructions (incl. xml-stylesheet)."
+
+[[feature]]
+id = "parsing.cdata"
+group = "parsing"
+status = "pending"
+tests = []
+note = "CDATA sections in text and style."
+
+[[feature]]
+id = "parsing.character-references"
+group = "parsing"
+status = "pending"
+tests = []
+note = "Character references &#NNN; / &#xHHH;."
+
+[[feature]]
+id = "parsing.invalid-values"
+group = "parsing"
+status = "pending"
+tests = []
+note = "Unparseable attribute values (bad colours, lengths, unknown units) are ignored rather than aborting the drawing."
+
+[[feature]]
+id = "parsing.unknown-elements"
+group = "parsing"
+status = "pending"
+tests = []
+note = "Unknown elements in the SVG namespace are not drawn; their siblings are."
+
+# ======== nonrendered: 不渲染项 ========
+
+[[feature]]
+id = "nonrendered.display-none"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "display=none on elements and groups (also inside use and defs)."
+
+[[feature]]
+id = "nonrendered.visibility"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "visibility hidden / collapse; a visible child of a hidden group is drawn."
+
+[[feature]]
+id = "nonrendered.metadata"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "title, desc, metadata are not drawn."
+
+[[feature]]
+id = "nonrendered.animation"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "SMIL animate, animateColor, animateMotion, animateTransform, set, mpath and their attributes: the static (base) value is drawn."
+
+[[feature]]
+id = "nonrendered.css-animation"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "@keyframes and the animation-* / transition-* properties."
+
+[[feature]]
+id = "nonrendered.script"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "script elements and on* event attributes are never run."
+
+[[feature]]
+id = "nonrendered.foreign-object"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "foreignObject (HTML content)."
+
+[[feature]]
+id = "nonrendered.interactivity"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "cursor element and property, pointer-events, user-select."
+
+[[feature]]
+id = "nonrendered.rendering-hints"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "shape-rendering, text-rendering, color-rendering hints."
+
+[[feature]]
+id = "nonrendered.inert-attributes"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "version, baseProfile, zoomAndPan, contentScriptType, contentStyleType, externalResourcesRequired, xlink:type/role/arcrole/title/show/actuate."
+
+[[feature]]
+id = "nonrendered.view"
+group = "nonrendered"
+status = "pending"
+tests = []
+note = "The view element and viewTarget."

@@ -1,3 +1,5 @@
 """Acceptance harness for svgpptx (not shipped with the wheel)."""
 
-__all__: list[str] = []
+from .features import Feature, load_features
+
+__all__: list[str] = ["Feature", "load_features"]
