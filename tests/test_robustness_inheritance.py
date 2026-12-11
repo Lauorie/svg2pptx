@@ -134,3 +134,32 @@ def element(markup: str) -> etree._Element:
 ])
 def test_what_a_merged_groups_property_becomes_on_a_child(name: str, value: str, child: str, expected: Tuple[bool, Optional[str]]) -> None:
     assert pushed_down(name, value, element(child)) == expected
+
+
+@pytest.mark.parametrize("body, expected", [
+    ('<g font-size="40"><text x="20" y="60" font-size="50%">Sample</text></g>', 20.0),         # the reviewer's case (R9)
+    ('<g font-size="40"><g font-size="50%"><text x="20" y="60" font-size="150%">Sample</text></g></g>', 30.0),
+    ('<g font-size="12pt"><text x="20" y="60" font-size="1.5em">Sample</text></g>', 24.0),
+    ('<g font-size="40"><text x="20" y="60" font-size="larger">Sample</text></g>', 48.0),      # the group has to stay for this one
+])
+def test_merging_wrappers_before_the_font_sizes_are_resolved_keeps_every_size(body: str, expected: float) -> None:
+    """The steps of ``prepare`` resolve the font sizes of texts before wrappers are merged, so end to end nothing
+
+    depends on ``pushed_down`` multiplying relative sizes out (120 random stacks and the cases above convert the
+    same with it replaced by "the child's own value stands"; measured for N10). Here the merge runs first, on the
+    document as written, and the product's own resolver reads the sizes afterwards: the order must not matter.
+    """
+    from svgpptx.lenient import parse_svg  # noqa: PLC0415
+    from svgpptx.nesting import collapse_wrappers  # noqa: PLC0415
+    from svgpptx.text_style import normalise_text_styles  # noqa: PLC0415
+
+    def size(svg: str, merge: bool) -> float:
+        root, _ = parse_svg(svg)
+        merged = collapse_wrappers(root) if merge else 0
+        assert bool(merged) == merge
+        normalise_text_styles(root)
+        (text,) = list(root.iter(f"{{{NS}}}text"))
+        return float(str(text.get("font-size")).removesuffix("px"))
+
+    assert size(document(body, 0), merge=False) == pytest.approx(expected)
+    assert size(document(body, DEEP), merge=True) == pytest.approx(expected)
