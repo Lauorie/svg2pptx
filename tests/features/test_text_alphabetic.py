@@ -70,3 +70,29 @@ def test_a_two_thousand_word_line_keeps_every_character_in_one_box(convert: Conv
     long_text = "word " * 1999 + "word"
     box = only_box(convert(text(content=long_text))[1])
     assert box.text == long_text and box.lines == 1
+
+
+# --- text.private-use: no character is reserved by the converter --------------------------------------
+
+@pytest.mark.parametrize("content", ["e\ue000x\ue001y", "\ue000", "\ue001\ue001", "a\uf8ffb", "\U000f0000z", "\ue000 \ue001"])
+def test_private_use_characters_are_ordinary_characters(convert: Convert, content: str) -> None:
+    box = only_box(convert(text("", content))[1])
+    assert (box.text, [run.baseline for run in box.runs]) == (content, [None])
+
+
+def test_private_use_characters_in_tspans_and_beside_real_script_runs(convert: Convert) -> None:
+    box = only_box(convert(text('text-anchor="middle"', 'x\ue000<tspan dy="-6" font-size="12">\ue0012</tspan><tspan dy="6" font-weight="bold">\ue000</tspan>', x=100))[1])
+    assert [(run.text, run.baseline is not None, run.bold) for run in box.runs] == [("x\ue000", False, False), ("\ue0012", True, False), ("\ue000", False, True)]
+    assert (box.algn, box.x + box.w / 2) == ("ctr", pytest.approx(100, abs=0.06))
+
+
+def test_the_converters_own_marks_in_the_source_are_ordinary_characters_too(convert: Convert) -> None:
+    """U+FDD0..U+FDD2 carry the run boundaries through svg2ooxml (svgpptx.text_marks); a source may contain them."""
+    content = "a\ufdd00\ufdd0b\ufdd1c\ufdd2"
+    box = only_box(convert(text("", content + "<tspan fill='red'>d</tspan>"))[1])
+    assert [run.text for run in box.runs] == [content, "d"]
+
+
+def test_other_private_use_characters_are_kept(convert: Convert) -> None:
+    for sample in ("priv  icon ", "", "\U000f0000 plane 15"):
+        assert only_box(convert(text(content=sample))[1]).text == sample

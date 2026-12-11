@@ -164,7 +164,7 @@ else:
 | `markers` | 把继承来的 `marker-*` 写到每条线上；给每条带箭头的线一个唯一 `<title>` | 写在 `<g>` 上的箭头全部丢失；`<title>` 会被带到线和它的箭头轮廓上，后处理靠它认领轮廓 |
 | `text` | `<tspan x dy>` 分行的文字拆成每行一个 `<text>`（行内可带样式片段） | 多行文字放错位置 |
 | `tspans` | 嵌套 tspan 展平；`dx` 间距换成空格 | 公式一类的嵌套/位移片段丢失或跑位 |
-| `text` | 上下标（`dy` / `baseline-shift`）去掉位移，用私有字符做记号 | 带 `dy` 的片段被拆成独立文本框并丢掉对齐 |
+| `text_baseline` | 上下标（`dy` / `baseline-shift`）去掉位移，位移量随文字段传到后处理（见下表“基线”一行） | 带 `dy` 的片段被拆成独立文本框并丢掉对齐 |
 | `text` | 旋转文字改为"正放在锚点处"，角度记在 `<title>` 里 | 旋转丢失；旋转写在 `<text>` 上时还会把各片段的样式压平 |
 
 ## 转换后的修复（`package.py` 的 `repair_package()` → `slide_fixes.py`、`text_fixes.py`）
@@ -179,11 +179,12 @@ else:
 | 认不出的自定义箭头（或颜色与线不同的）保留轮廓：终点端转回 180°，去掉误套的线条描边，取消原生线端 | 终点端轮廓方向相反；轮廓被套上线条的描边 |
 | 线性渐变角度改为 `90° − 原值` | 角度写反（横向渐变条变竖向） |
 | 文本框绕锚点旋转、删除漏进文字的记号并缩回宽度 | 配合预处理的旋转记号 |
-| 记号字符改成原生上标/下标 | 配合预处理的上下标记号 |
+| 文字段记号还原成原生上标/下标（`a:rPr baseline`） | 配合预处理记下的位移量 |
 | 删掉 `a:t` 上的 `xml:space` 属性（空格留在文字里）；统计键 `text_space_attributes_removed` | svg2ooxml 给首尾带空格的文字段写了 `xml:space="preserve"`，ECMA-376 不允许 `a:t` 带属性，XSD 校验报错 |
 | 含中日韩字符的文字段补写东亚字体 `a:ea`（保留 svg2ooxml 写的 `a:latin`）：优先取 SVG `font-family` 列表里第一个中日韩字体（如 SimSun、Microsoft YaHei、Noto Sans SC、思源系列或中文字体名），否则按文字和字体类别取默认值（汉字：衬线 SimSun、无衬线 Microsoft YaHei、等宽 SimHei、手写 KaiTi；假名 Yu Mincho / Yu Gothic；谚文 Batang / Malgun Gothic；完全没写 font-family 按衬线处理）；统计键 `east_asian_runs`。做法：预处理把 svg2ooxml 会丢的文字属性写成字符里的标记（Unicode 非字符 U+FDD0..U+FDD2，见 `text_marks.py`），转换后从幻灯片里读回并删掉；`text_runs_decoded` / `text_runs_planned` 是带标记 / 被修正的文字段数 | svg2ooxml 只把第一个字体写成 `a:latin`，主题里也没有东亚字体，PowerPoint 只能自己猜中文用什么字体 |
 | 文字里的空白完全按浏览器（Chromium）的规则在预处理里算好（`text_space.py`）：默认折叠（跨 tspan、跨嵌套层级，首尾不留），`xml:space="preserve"` 和 CSS `white-space: pre / pre-wrap / break-spaces` 全部保留（换行、制表符各算一个空格，不换行）；`white-space` 声明优先于 `xml:space`，两者只认写在 `<text>` / `<tspan>` 上的（Chromium 如此）；U+00A0、U+2003 等 Unicode 空格是普通字符，逐个保留。算好的每个空格都以替身字符交给 svg2ooxml，转换后还原（计入 `text_runs_decoded`）；`<text>` 里的 `<title>` / `<desc>` 不再被当成文字 | svg2ooxml 自己的空白处理与浏览器不一致：缩进的源码里行内 tspan 后面的空格会丢，preserve 文本里的换行变成第二行，连续的不换行空格被并成一个，`<title>` 会混进文字 |
 | 字距 `letter-spacing` 按浏览器的计算值写到每个文字段的 `a:rPr spc`（百分之一磅，px × 75）：`em` / `%` 按声明它的那个元素的字号，继承自 `<g>`，`<tspan>` 可以各有各的值，随变换缩放；行内 `<tspan dx>` 的间隔写成前一个字符的字距（不再用空格凑），文字最前面的 `dx` 平移整段，`dx` 列表也保持为一个文本框（`text_spacing.py`、`text_flow.py`） | svg2ooxml 只认写在 `<text>` 上的 `letter-spacing`，`em` 按固定字号算，`<g>` / `<tspan>` 上的被忽略；`dx` 之前用不换行空格近似，宽度不准 |
+| 基线按浏览器实测值处理（`text_baseline.py`）：`dominant-baseline` / 写在 `<text>` 上的 `alignment-baseline`、`baseline-shift` 折算进文本框位置（central 0.35 em、middle 0.264 / 衬线 0.223 em、hanging 0.72 em、mathematical 0.45 em、text-before-edge 0.9 em…，等宽字体另有一组）；`<tspan>` 上的 `dy`、`baseline-shift`（sub / super / 长度 / em / %）、`alignment-baseline` 写成该文字段的 `a:rPr baseline`，位移量与 SVG 一致（不再统一成 −25 % / +30 %），`dy` 之后的文字保持下沉；转换器不再占用任何私用区字符 | svg2ooxml 只认三种基线且偏移量与浏览器不同，`text-top` / `text-bottom` 被误移，`alignment-baseline` 与 em 单位的 `baseline-shift` 被忽略；之前上下标的位移是固定值，U+E000 / U+E001 被当作内部记号吃掉 |
 
 转换时传的策略：`image.colorspace_normalization=skip`（默认会丢位图透明通道）；
 `geometry.simplify_paths=False`、`detect_preset_shapes=False`（默认会把 16 段以上的折线按 1–1.5px 容差拟合成曲线，小图标走形）。

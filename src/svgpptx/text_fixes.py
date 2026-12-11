@@ -3,8 +3,6 @@
 * A rotated text keeps its anchor but loses its rotation. ``text`` passes the
   rotation along in the shape description; here the box is turned about its
   anchor and the tag removed.
-* Sub- and superscripts lose their shift. ``text`` marks such runs with a
-  private-use character; here the mark becomes a native sub/superscript.
 * svg2ooxml writes ``xml:space="preserve"`` on the ``a:t`` of a run with leading or
   trailing white space. ECMA-376 gives ``a:t`` no attributes, so it is removed; the
   white space stays in the element text.
@@ -16,17 +14,13 @@ from typing import Optional, Tuple
 
 from lxml import etree
 
-from .text import ROTATION_TAG, SUBSCRIPT_MARK, SUPERSCRIPT_MARK
+from .text import ROTATION_TAG
 
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 GROUP, SHAPE_PROPERTIES = f"{{{P_NS}}}grpSp", f"{{{P_NS}}}spPr"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 FULL_TURN = 21_600_000  # DrawingML angles are 60000ths of a degree
-# DrawingML baseline shift in 1000ths of a percent of the font size.
-SCRIPT_BASELINES = {SUBSCRIPT_MARK: "-25000", SUPERSCRIPT_MARK: "30000"}
-# PowerPoint and LibreOffice draw a shifted run at roughly this share of its nominal size.
-SCRIPT_AUTO_SHRINK = 0.62
 
 
 def _frame(shape: etree._Element) -> Optional[Tuple[float, float, float, float]]:
@@ -44,28 +38,6 @@ def strip_text_space_attributes(root: etree._Element) -> int:
         if XML_SPACE in holder.attrib:
             del holder.attrib[XML_SPACE]
             changed += 1
-    return changed
-
-
-def apply_script_runs(root: etree._Element) -> int:
-    """Turn every run marked by ``text`` into a native sub/superscript. Returns runs changed."""
-    changed = 0
-    for run in root.iter(f"{{{A_NS}}}r"):
-        holder = run.find(f"{{{A_NS}}}t")
-        text = (holder.text or "") if holder is not None else ""
-        mark = next((m for m in SCRIPT_BASELINES if m in text), None)
-        if mark is None:
-            continue
-        holder.text = text.replace(SUBSCRIPT_MARK, "").replace(SUPERSCRIPT_MARK, "")
-        properties = run.find(f"{{{A_NS}}}rPr")
-        if properties is None:
-            properties = etree.Element(f"{{{A_NS}}}rPr")
-            run.insert(0, properties)
-        properties.set("baseline", SCRIPT_BASELINES[mark])
-        if properties.get("sz"):
-            # The run already carries its small size; undo the automatic shrink so it is not applied twice.
-            properties.set("sz", str(round(int(properties.get("sz")) / SCRIPT_AUTO_SHRINK / 100) * 100))
-        changed += 1
     return changed
 
 

@@ -8,18 +8,20 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from lxml import etree
 
+from .lengths import font_size_px
+from .text_baseline import SHIFT, rise_percent
 from .text_fonts import east_asian_face, inherited
 from .text_marks import EMPTY_PARAGRAPH, EMPTY_RUN, RESERVED, ParagraphPlan, Plan, PlanTable, RunPlan, protect
+from .text_runs import SCRIPT_AUTO_SHRINK
+from .text_spacing import GAP, spacing_ratio
 from .text_tree import XML_SPACE, Slot, positions_glyphs, slots, texts
 
-from .text_spacing import GAP, spacing_ratio
-
 logger = logging.getLogger(__name__)
-CONSUMED = ("letter-spacing", GAP)  # read into the plans here; svg2ooxml must not apply its own idea of them
+CONSUMED = ("letter-spacing", GAP, SHIFT)  # read into the plans here; svg2ooxml must not apply its own idea of them
 
 
 @dataclass(frozen=True)
@@ -34,8 +36,17 @@ class EncodeStats:
 def run_plan(slot: Slot) -> RunPlan:
     """The properties of one stretch of characters that svg2ooxml does not write."""
     own_text = slot.name == "text" and slot.holder is slot.styled
-    return RunPlan(spacing=spacing_ratio(slot.styled, own_text),
+    return RunPlan(spacing=spacing_ratio(slot.styled, own_text), baseline=_rise(slot.styled) if own_text else None,
                    east_asian=east_asian_face(inherited(slot.styled, "font-family"), slot.characters))
+
+
+def _rise(node: etree._Element) -> Optional[int]:
+    """The ``baseline`` of a tspan that ``text_baseline`` raised or lowered."""
+    try:
+        rise = float(node.get(SHIFT) or 0.0)
+    except ValueError:
+        return None
+    return rise_percent(rise, font_size_px(node), SCRIPT_AUTO_SHRINK) if rise else None
 
 
 def paragraph_plan(text: etree._Element) -> ParagraphPlan:  # noqa: ARG001 - nothing at paragraph level yet

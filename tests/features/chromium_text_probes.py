@@ -148,7 +148,53 @@ DX_GAPS: List[Tuple[str, List[float]]] = [
     (text(f'{ARIAL} dx="5 10 15"', "ABCD"), [15, 38.34, 66.69, 81.13]),
 ]
 
+# --- baselines: how far below its alphabetic position Chromium draws a text, in em, per kind of face ------------------
+# (family, ascent in em, {dominant-baseline: em}); the values the converter uses are svgpptx.text_baseline.BASELINES.
+BASELINE_FACES: List[Tuple[str, float, Dict[str, float]]] = [
+    ("Arial", 0.9, {"middle": 0.264, "central": 0.35, "hanging": 0.72, "mathematical": 0.45, "text-before-edge": 0.9,
+                    "text-after-edge": -0.2, "ideographic": -0.2}),
+    ("Times New Roman", 0.9, {"middle": 0.223, "central": 0.35, "hanging": 0.72, "mathematical": 0.45, "text-before-edge": 0.9,
+                              "text-after-edge": -0.2, "ideographic": -0.2}),
+    ("Courier New", 0.85, {"middle": 0.264, "central": 0.275, "hanging": 0.68, "mathematical": 0.425, "text-before-edge": 0.85,
+                           "text-after-edge": -0.3, "ideographic": -0.3}),
+]
+ALPHABETIC = ("auto", "alphabetic", "text-top", "text-bottom", "use-script", "no-change", "reset-size", "bogus")  # no shift
+# Inline runs of "A<tspan ...>B</tspan>C" in 20 px Arial: (attributes of the tspan, rise of B in px, rise of C in px).
+INLINE_RISES: List[Tuple[str, float, float]] = [
+    ('alignment-baseline="hanging"', -14.4, 0), ('alignment-baseline="middle"', -5.28, 0), ('alignment-baseline="central"', -7, 0),
+    ('alignment-baseline="text-before-edge"', -18, 0), ('alignment-baseline="text-after-edge"', 4, 0),
+    ('alignment-baseline="mathematical"', -9, 0), ('alignment-baseline="baseline"', 0, 0),
+    ('dominant-baseline="hanging"', -14.4, 0), ('dominant-baseline="central"', -7, 0),
+    ('baseline-shift="0.5em"', 10, 0), ('baseline-shift="sub"', -11, 0), ('baseline-shift="super"', 11, 0),
+    ('baseline-shift="5"', 5, 0), ('baseline-shift="-5"', -5, 0), ('baseline-shift="50%"', 10, 0), ('baseline-shift="-50%"', -10, 0),
+    ('baseline-shift="sub" font-size="10"', -5.5, 0), ('baseline-shift="super" font-size="10"', 5.5, 0),
+    ('baseline-shift="50%" font-size="10"', 5, 0), ('baseline-shift="0"', 0, 0), ('baseline-shift="baseline"', 0, 0),
+    ('dy="-8"', 8, 8), ('dy="0.5em" font-size="10"', -5, -5), ('dy="5" baseline-shift="super"', 6, -5),
+]
+
+
+def inline(attributes: str) -> str:
+    return text(ARIAL, f"A<tspan {attributes}>B</tspan>C")
+
+
+def _tops(attributes: str, rise: float, after: float) -> List[float]:
+    """The tops of the cells of A, B and C: ascent 0.9 em of each run's size above its baseline."""
+    size = 10 if 'font-size="10"' in attributes else 20
+    return [32, 50 - rise - 0.9 * size, 32 - after]
+
+
 TEXT_PROBES: List[TextProbe] = [(f"white space #{index}", body, {"chars": len(shown)}) for index, (body, shown) in enumerate(WHITE_SPACE)]
+TEXT_PROBES += [(f"dominant-baseline {value} in {family}", text(f'font-family="{family}" dominant-baseline="{value}"', "Ax"),
+                 {"top": [50 + (em - ascent) * 20] * 2})
+                for family, ascent, table in BASELINE_FACES for value, em in [*table.items(), *((name, 0.0) for name in ALPHABETIC)]]
+TEXT_PROBES += [(f"inline rise {attributes}", inline(attributes), {"top": _tops(attributes, rise, after)}) for attributes, rise, after in INLINE_RISES]
+TEXT_PROBES += [
+    ("dominant-baseline is inherited by a smaller run", text(f'{ARIAL} dominant-baseline="central"', 'A<tspan font-size="10">B</tspan>C'), {"top": [39, 44.5, 39]}),
+    ("dominant-baseline from a group", f'<g dominant-baseline="central">{text(ARIAL, "ABC")}</g>', {"top": [39, 39, 39]}),
+    ("alignment-baseline on the text", text(f'{ARIAL} alignment-baseline="central"', "ABC"), {"top": [39, 39, 39]}),
+    ("baseline-shift on the text", text(f'{ARIAL} baseline-shift="super"', "ABC"), {"top": [21, 21, 21]}),
+    ("a dy on the first characters moves the line", text(ARIAL, '<tspan dy="5">AB</tspan>C'), {"top": [37, 37, 37]}),
+]
 TEXT_PROBES += [(f"letter spacing #{index}", body, {"x": [x + position * space for position, x in enumerate(NATURAL_X)]})
                 for index, (body, space) in enumerate(LETTER_SPACING)]
 TEXT_PROBES += [("letter spacing per run", SPACING_PER_RUN, {"x": SPACING_PER_RUN_X})]

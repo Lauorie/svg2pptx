@@ -77,43 +77,56 @@ def test_runs_of_a_centred_text_stay_in_one_centred_box(convert: Convert) -> Non
     assert box.text == "ABC"
 
 
-# --- text.sub-superscript-dy (approximate) ----------------------------------------------------------
+# --- text.sub-superscript-dy: a dy inside a line is the exact rise of the run -------------------------
+# Chromium's positions for these are in chromium_text_probes.INLINE_RISES; more baselines in test_text_baseline.py.
+
+SHRINK = 0.62  # a renderer draws a shifted run at this share of its nominal size (svgpptx.text_runs.SCRIPT_AUTO_SHRINK)
+
+
+def rise(pixels: float, size: float = 20) -> int:
+    """``a:rPr baseline`` of a run of the given px size raised by some px: a share of the nominal size, real / SHRINK."""
+    return round(pixels / size * SHRINK * 100_000)
+
 
 def test_a_dy_shifted_tspan_is_a_native_subscript_run_in_one_box(convert: Convert) -> None:
-    box = only_box(convert('<text x="10" y="50" font-size="20">E<tspan dy="5" font-size="12">2</tspan> end</text>')[1])
-    assert [(r.text, r.baseline) for r in box.runs] == [("E", None), ("2", -25000), (" end", None)]
+    box = only_box(convert('<text x="10" y="50" font-size="20">E<tspan dy="5" font-size="12">2</tspan></text>')[1])
+    assert [(r.text, r.baseline) for r in box.runs] == [("E", None), ("2", rise(-5, 12))]
     assert box.lines == 1
 
 
 def test_a_negative_dy_is_a_superscript_and_a_later_dy_that_shifts_back_is_plain_again(convert: Convert) -> None:
     box = only_box(convert('<text x="10" y="50" font-size="20">x<tspan dy="-6" font-size="12">2</tspan><tspan dy="6"> + y</tspan></text>')[1])
-    assert [(r.text, r.baseline) for r in box.runs] == [("x", None), ("2", 30000), (" + y", None)]
+    assert [(r.text, r.baseline) for r in box.runs] == [("x", None), ("2", rise(6, 12)), (" + y", None)]
 
 
 def test_dy_adds_up_along_the_text(convert: Convert) -> None:
     box = only_box(convert('<text x="10" y="50" font-size="20">a<tspan dy="5">b</tspan><tspan dy="-5">c</tspan><tspan dy="-5">d</tspan></text>')[1])
-    assert [(r.text, r.baseline) for r in box.runs] == [("a", None), ("b", -25000), ("c", None), ("d", 30000)]
+    assert [(r.text, r.baseline) for r in box.runs] == [("a", None), ("b", rise(-5)), ("c", None), ("d", rise(5))]
 
 
 def test_dy_in_em_is_relative_to_the_font_size(convert: Convert) -> None:
     box = only_box(convert('<text x="10" y="50" font-size="20">a<tspan dy="0.3em">b</tspan></text>')[1])
-    assert [(r.text, r.baseline) for r in box.runs] == [("a", None), ("b", -25000)]
+    assert [(r.text, r.baseline) for r in box.runs] == [("a", None), ("b", rise(-6))]
+    box = only_box(convert('<text x="10" y="50" font-size="20">a<tspan dy="0.5em" font-size="10">b</tspan></text>')[1])
+    assert [(r.text, r.baseline) for r in box.runs] == [("a", None), ("b", rise(-5, 10))]   # the em of the tspan
 
 
 def test_script_run_size_compensates_the_renderers_automatic_shrink_within_five_percent(convert: Convert) -> None:
     """The run is written larger by 1/0.62 because PowerPoint and LibreOffice shrink a baseline-shifted run; ink size is not verified."""
     box = only_box(convert('<text x="10" y="50" font-size="20">E<tspan dy="5" font-size="12">2</tspan></text>')[1])
     written = box.runs[1].size_pt
-    assert written == 15.0
-    assert abs(written * 0.62 - 12 * 0.75) / (12 * 0.75) < 0.05  # drawn 9.3 pt against the SVG's 9 pt
+    assert written == 14.52
+    assert written * SHRINK == pytest.approx(12 * 0.75, abs=0.01)  # drawn at the SVG's 9 pt if the renderer shrinks by 0.62
     assert box.runs[0].size_pt == 15.0
 
 
-def test_shift_magnitude_is_quantised_to_the_sign_error_bound(convert: Convert) -> None:
-    """DrawingML gets -25 % / +30 % whatever the dy: the stated bound is the whole range of dy that stays a script run."""
-    for dy, expected in ((1, -25000), (5, -25000), (12, -25000), (-1, 30000), (-12, 30000)):
-        box = only_box(convert(f'<text x="10" y="50" font-size="20">a<tspan dy="{dy}">b</tspan></text>')[1])
-        assert box.runs[1].baseline == expected
+@pytest.mark.parametrize("dy", [1, 5, 12, -1, -12, 0.4, -30])
+def test_the_shift_is_the_dy_itself(convert: Convert, dy: float) -> None:
+    """baseline x nominal size = the dy: the run moves by what the SVG says (it was a fixed -25 % / +30 % before)."""
+    box = only_box(convert(f'<text x="10" y="50" font-size="20">a<tspan dy="{dy}">b</tspan></text>')[1])
+    run = box.runs[1]
+    assert run.baseline == rise(-dy)
+    assert run.baseline / 100_000 * px(run.size_pt) == pytest.approx(-dy, abs=0.01)
 
 
 def test_the_alignment_of_a_text_with_a_script_run_is_kept(convert: Convert) -> None:
@@ -127,7 +140,7 @@ def test_a_script_run_between_plain_text_keeps_the_formula_in_order(convert: Con
     body = '<text x="10" y="50" font-size="20">e<tspan dy="-8" font-size="14">-(<tspan font-style="italic">x</tspan>/2)</tspan><tspan dy="8">!</tspan></text>'
     box = only_box(convert(body)[1])
     assert box.text == "e-(x/2)!"
-    assert [r.baseline for r in box.runs if "x" in r.text or "(" in r.text] == [30000, 30000]
+    assert [(r.text, r.baseline) for r in box.runs] == [("e", None), ("-(", rise(8, 14)), ("x", rise(8, 14)), ("/2)", rise(8, 14)), ("!", None)]
 
 
 # --- text.font-family (approximate: first family only) ----------------------------------------------

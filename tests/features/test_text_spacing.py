@@ -85,7 +85,7 @@ def test_spacing_on_stacked_lines_and_sub_superscripts(convert: Convert) -> None
             '<tspan x="100" dy="24" letter-spacing="4">two</tspan></text>')
     assert [(box.text, box.runs[0].spacing) for box in boxes(convert(body)[1])] == [("one", 150), ("two", 300)]
     script = only_box(convert(text('letter-spacing="2"', 'x<tspan dy="-8" font-size="12">2</tspan>'))[1])
-    assert [(run.text, run.spacing, run.baseline) for run in script.runs] == [("x", 150, None), ("2", 150, 30000)]
+    assert [(run.text, run.spacing, run.baseline) for run in script.runs] == [("x", 150, None), ("2", 150, round(8 / 12 * 0.62 * 100_000))]
 
 
 def test_the_ex_unit_is_taken_as_half_an_em(convert: Convert) -> None:

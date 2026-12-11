@@ -7,19 +7,21 @@ about the paragraph's alignment point.
 """
 from __future__ import annotations
 
+import logging
 from copy import deepcopy
 from dataclasses import dataclass
-import logging
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from lxml import etree
 
 from .text_marks import EMPTY, EMPTY_RUN, ESC, ParagraphPlan, Piece, Plan, RunPlan, decode, has_marks
-
 from .text_spacing import spacing_attribute
 
 logger = logging.getLogger(__name__)
-DEFAULT_SIZE = 1800  # what PowerPoint uses for a run without sz, in hundredths of a point
+# PowerPoint and LibreOffice draw a run with a baseline shift at roughly this share of its nominal size.
+SCRIPT_AUTO_SHRINK = 0.62
+DEFAULT_SIZE = 1800
+MAX_SIZE = 400_000  # ST_TextFontSize  # what PowerPoint uses for a run without sz, in hundredths of a point
 
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -37,6 +39,7 @@ class MarkFixes:
     runs_decoded: int = 0      # runs whose characters held a mark or a protected character
     runs_planned: int = 0      # runs whose properties were corrected from a mark
     east_asian_runs: int = 0   # runs given an a:ea typeface
+    script_runs: int = 0       # runs raised or lowered from the baseline (sub- and superscripts)
 
 
 def _put(properties: etree._Element, name: str) -> etree._Element:
@@ -64,8 +67,11 @@ def _apply_run(properties: etree._Element, plan: RunPlan) -> None:
             properties.set("spc", str(spacing))
         else:
             properties.attrib.pop("spc", None)
-    if plan.baseline is not None:
+    if plan.baseline:
         properties.set("baseline", str(plan.baseline))
+        if properties.get("sz"):
+            # A renderer draws a shifted run smaller; the run carries its real size, so it is written larger by the same share.
+            properties.set("sz", str(min(MAX_SIZE, round(int(properties.get("sz")) / SCRIPT_AUTO_SHRINK))))
     if plan.no_fill:
         for name in _FILLS:
             for old in properties.findall(f"{A}{name}"):
@@ -210,7 +216,7 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
     Returns:
         Counts of what was changed (all zero for a slide without marks).
     """
-    decoded = planned = east_asian = 0
+    decoded = planned = east_asian = scripts = 0
     marked = [shape for shape in root.iter(f"{P}sp") if any(has_marks(holder.text or "") for holder in shape.iter(f"{A}t"))]
     # Groups the converter sized around frames that the marks made wider; innermost first.
     groups: Dict[etree._Element, int] = {}
@@ -239,6 +245,7 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
                 _apply_paragraph(run.getparent(), paragraph_plan)
                 planned += run_plan != EMPTY_RUN and bool(piece.text)
                 east_asian += bool(run_plan.east_asian) and bool(piece.text)
+                scripts += bool(run_plan.baseline) and bool(piece.text)
                 resolved.append((piece, run_plan if piece.plan is not None else None))
             after += sum(len(piece.text) for piece in pieces) + 1
             _split(run, resolved)
@@ -246,4 +253,4 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
             _rescale(shape, before, after)
     for group in sorted(groups, key=lambda item: -groups[item]):
         _refit(group)
-    return MarkFixes(decoded, planned, east_asian)
+    return MarkFixes(decoded, planned, east_asian, scripts)

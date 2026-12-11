@@ -7,12 +7,7 @@
   (and, for a text, also into the text as a run of its own), so the rotation and
   the anchor are written into a ``<title>`` here; after conversion the text box is
   rotated and the stray run removed (see ``text_fixes.apply_text_rotations``).
-* svg2ooxml breaks a text with a ``dy``-shifted inline tspan (a sub- or
-  superscript) into separate left-aligned boxes, losing the text's alignment,
-  and ignores ``baseline-shift``. An inline tspan without ``dy`` stays a run of
-  the one text box, so the shift is removed and the run's characters are
-  prefixed with a private-use mark that becomes a native sub/superscript after
-  conversion (see ``text_fixes.apply_script_runs``).
+* Sub- and superscripts (``dy``, ``baseline-shift``) are in ``text_baseline``.
 """
 from __future__ import annotations
 
@@ -22,13 +17,24 @@ from typing import Dict, List, Optional, Tuple
 
 from lxml import etree
 
+from .geometry import (
+    Matrix,
+    ancestors_matrix,
+    apply,
+    element_matrix,
+    format_matrix,
+    invert,
+    length,
+    linear_scale,
+    multiply,
+    rotation_degrees,
+    tag,
+    view_box,
+)
 from .text_space import COLLAPSIBLE
-from .geometry import (Matrix, ancestors_matrix, apply, element_matrix, format_matrix, invert, length,
-                          linear_scale, multiply, rotation_degrees, tag, view_box)
 
 EM_LENGTH = re.compile(r"^\s*(-?[0-9]*\.?[0-9]+)\s*em\s*$")
 ROTATION_TAG = "s2p-rot"
-SUBSCRIPT_MARK, SUPERSCRIPT_MARK = "\ue000", "\ue001"  # private-use characters, never in real text
 MIN_ROTATION_DEGREES = 0.5
 
 
@@ -153,41 +159,3 @@ def tag_rotated_texts(root: etree._Element) -> int:
         text.insert(0, title)
         tagged += 1
     return tagged
-
-
-def _baseline_shift(value: Optional[str], font_size: Optional[float]) -> float:
-    """Downward shift asked for by a ``baseline-shift`` attribute (its sign is all that is used)."""
-    value = (value or "").strip()
-    if value == "sub":
-        return 1.0
-    if value == "super":
-        return -1.0
-    number = length(value.rstrip("%")) if value else None
-    return -number if number else 0.0  # a positive baseline-shift raises the text
-
-
-def mark_script_runs(root: etree._Element) -> int:
-    """Replace the vertical shift of inline tspans by sub/superscript marks. Returns tspans marked.
-
-    Only texts whose tspans are all inline (no ``x``/``y``) are touched; ``dy`` adds
-    up along the text as in SVG, so a later tspan that shifts back is plain again.
-    """
-    marked = 0
-    for text in root.iter(tag("text")):
-        children = list(text)
-        if not children or any(child.tag != tag("tspan") or child.get("x") or child.get("y") or len(child) for child in children):
-            continue
-        font_size = length(text.get("font-size"))
-        offsets = [_line_offset(child.get("dy"), font_size or length(child.get("font-size"))) for child in children]
-        if any(offset is None for offset in offsets):
-            continue
-        shift = 0.0
-        for child, offset in zip(children, offsets):
-            shift += offset
-            own = shift + _baseline_shift(child.get("baseline-shift"), font_size)
-            child.attrib.pop("dy", None)
-            child.attrib.pop("baseline-shift", None)
-            if abs(own) > 1e-6 and (child.text or "").strip():
-                child.text = (SUBSCRIPT_MARK if own > 0 else SUPERSCRIPT_MARK) + child.text
-                marked += 1
-    return marked

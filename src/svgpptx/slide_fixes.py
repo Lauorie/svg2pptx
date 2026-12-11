@@ -24,7 +24,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from lxml import etree
 
 from .markers import MARKER_TAG
-from .text_fixes import apply_script_runs, apply_text_rotations, strip_text_space_attributes
+from .text_fixes import apply_text_rotations, strip_text_space_attributes
 from .text_marks import Plan
 from .text_runs import apply_text_marks
 
@@ -309,9 +309,8 @@ def fix_slide(slide_xml: bytes, quirks: ConverterQuirks, text_plans: Sequence[Pl
             gradients += 1
     marks = apply_text_marks(root, text_plans)  # first: the frames are scaled back before a rotation turns them about their anchor
     rotated = apply_text_rotations(root)
-    scripts = apply_script_runs(root)
     spaces = strip_text_space_attributes(root)  # unconditional: not a probe-detected quirk
-    fixes = SlideFixes(lines, removed, kept, gradients, rotated, scripts, spaces, marks.runs_decoded, marks.runs_planned,
+    fixes = SlideFixes(lines, removed, kept, gradients, rotated, marks.script_runs, spaces, marks.runs_decoded, marks.runs_planned,
                        marks.east_asian_runs)
     if fixes == SlideFixes():
         return slide_xml, fixes

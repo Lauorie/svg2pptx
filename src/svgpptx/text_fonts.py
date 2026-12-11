@@ -65,8 +65,13 @@ def is_east_asian_face(name: str) -> bool:
     return bool(EAST_ASIAN.search(name)) or any(lowered.startswith(face) for face in _EAST_ASIAN_FACES)
 
 
+def family_kind(families: Optional[str]) -> str:
+    """serif, sans-serif, monospace, cursive or fangsong: what a ``font-family`` value asks for (serif when there is none)."""
+    return _kind(split_families(families))
+
+
 def _kind(names: List[str]) -> str:
-    """serif, sans-serif, monospace, cursive or fangsong: what a ``font-family`` list asks for."""
+    """The kind of a list of family names."""
     for name in names:
         lowered = name.lower()
         if lowered in GENERIC:

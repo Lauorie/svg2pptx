@@ -57,33 +57,11 @@ def test_centred_text_at_fifty_percent(convert: Convert) -> None:
 # --- text.dominant-baseline -------------------------------------------------------------------------
 # Chromium moves the box by these fractions of the font size (measured on Liberation Sans); the converter ignores the value.
 
-@d("dominant-baseline=text-before-edge ignored: the top of the text should sit on y (observed 0.9 em higher)")
-def test_text_before_edge_puts_the_top_of_the_text_on_y(convert: Convert) -> None:
-    box = only_box(convert(text('dominant-baseline="text-before-edge"', y=50))[1])
-    assert box.y == pytest.approx(50, abs=0.1 * 20)
-
-
-@d("dominant-baseline=mathematical ignored: the baseline should be 0.45 em above y (observed no shift)")
-def test_mathematical_baseline_shifts_the_text_down(convert: Convert) -> None:
-    alphabetic = only_box(convert(text("", y=50))[1]).y
-    box = only_box(convert(text('dominant-baseline="mathematical"', y=50))[1])
-    assert box.y - alphabetic == pytest.approx(0.45 * 20, abs=0.1 * 20)
-
 
 # --- text.alignment-baseline ------------------------------------------------------------------------
 
-@d("alignment-baseline on a tspan is ignored: the run stays on the alphabetic baseline (Chromium moves 'hanging' down by 0.72 em)")
-def test_alignment_baseline_hanging_on_a_tspan(convert: Convert) -> None:
-    box = only_box(convert(text("", 'A<tspan alignment-baseline="hanging">B</tspan>'))[1])
-    assert box.runs[1].baseline is not None and box.runs[1].baseline < 0
-
 
 # --- text.baseline-shift ----------------------------------------------------------------------------
-
-@d("baseline-shift in em is dropped (the run stays on the baseline; 0.5em should raise it)")
-def test_baseline_shift_in_em(convert: Convert) -> None:
-    box = only_box(convert(text("", 'E<tspan baseline-shift="0.5em">2</tspan>'))[1])
-    assert box.runs[1].baseline is not None and box.runs[1].baseline > 0
 
 
 # --- text.tspan-positioning -------------------------------------------------------------------------
@@ -168,7 +146,6 @@ def test_overline_is_drawn_or_reported(converter: Converter, tmp_path: Path) -> 
 
 
 # --- text.letter-spacing ----------------------------------------------------------------------------
-
 
 
 # --- text.text-length -------------------------------------------------------------------------------
@@ -282,17 +259,6 @@ def test_fill_rgba_alpha_on_text(convert: Convert) -> None:
 
 # --- text.private-use -------------------------------------------------------------------------------
 
-@d("U+E000 / U+E001 in the source collide with the converter's sub/superscript marks: the characters vanish and the run becomes a script run")
-def test_private_use_marks_in_the_source_are_ordinary_characters(convert: Convert) -> None:
-    box = only_box(convert(text("", "exy"))[1])
-    assert box.text == "exy"
-    assert [run.baseline for run in box.runs] == [None]
-
-
-@d("a text that is only U+E000 comes out as an empty run")
-def test_a_lone_private_use_character_survives(convert: Convert) -> None:
-    assert only_box(convert(text("", ""))[1]).text == ""
-
 
 # --- cross-group contexts of text (the rows are owned by structure.* / nonrendered.*) ---------------
 
@@ -307,7 +273,6 @@ def test_text_instantiated_by_use_with_an_offset(convert: Convert) -> None:
 def test_text_in_a_group_instantiated_by_use(convert: Convert) -> None:
     body = '<defs><g id="gg"><text x="10" y="50" font-size="20">Used</text></g></defs><use href="#gg" x="30" y="40"/>'
     assert [box.text for box in boxes(convert(body)[1])] == ["Used"]
-
 
 
 @d("visibility=hidden / display=none on a text still draws it")

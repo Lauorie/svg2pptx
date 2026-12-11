@@ -51,8 +51,14 @@ def test_dy_shift_becomes_a_native_subscript_in_one_text_box(convert):
 
 
 def test_baseline_shift_super_becomes_a_native_superscript(convert):
-    _, root = convert('<text x="100" y="50" font-size="20">x<tspan baseline-shift="super" font-size="12">2</tspan></text>')
-    assert int(runs(text_shapes(root)[0])[1][1].get("baseline")) > 0
+    _, root = convert('<text x="100" y="50" font-size="20" font-family="Arial">x<tspan baseline-shift="super" font-size="12">2</tspan></text>')
+    box = text_shapes(root)[0]
+    (first, plain), (second, raised) = runs(box)
+    assert (first, plain.get("baseline"), plain.get("sz")) == ("x", None, "1500")
+    # super: half the font's height (0.55 em of 12 px = 6.6 px) above the baseline; written at 9 pt / 0.62
+    assert (second, raised.get("baseline"), raised.get("sz")) == ("2", "34100", "1452")
+    offset = box.find(f".//{A}xfrm/{A}off")
+    assert (int(offset.get("x")), int(offset.get("y"))) == (100 * 9525, (50 - 16) * 9525)
 
 
 def test_no_private_marker_characters_reach_the_slide(convert):

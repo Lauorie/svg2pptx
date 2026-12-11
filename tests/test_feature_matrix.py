@@ -43,8 +43,6 @@ CORPUS_BASE = Path(os.environ.get("SVGPPTX_CORPUS_BASE", ROOT.parent))
 # and delete the entry; an entry whose row is no longer pending fails test_legacy_entries_are_consistent.
 # node id (or function id) -> (row it exercises, what is missing)
 LEGACY_TOO_WEAK: Mapping[str, tuple[str, str]] = MappingProxyType({
-    "tests/test_text.py::test_baseline_shift_super_becomes_a_native_superscript":
-        ("text.baseline-shift", "baseline sign only; no value, run size or box position"),
     "tests/test_text.py::test_dx_gap_keeps_the_words_apart_in_one_box":
         ("text.tspan-positioning", "characters only; the dx offset is not measured"),
     "tests/test_bitmaps.py::test_transparency_of_an_embedded_png_is_kept":

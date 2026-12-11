@@ -1031,23 +1031,44 @@ note = "text-anchor start/middle/end from the attribute, the style attribute, a 
 [[feature]]
 id = "text.dominant-baseline"
 group = "text"
-status = "pending"
-tests = []
-note = "Frame shift against the alphabetic baseline, measured against Chromium (Liberation Sans, em of a 20 px text): middle +0.20 (Chromium +0.225), central +0.20 (+0.35), hanging +0.58 (+0.72), text-after-edge 0 (-0.2), ideographic 0 (-0.2), alphabetic/auto/use-script/no-change/reset-size 0: all within 0.21 em (pins in tests/defects/test_text_pins.py). DEFECT: text-before-edge is ignored (text sits 0.9 em above where the browser puts it) and mathematical is ignored (0.45 em off): tests/defects/test_text_pending.py::test_text_before_edge_puts_the_top_of_the_text_on_y, ::test_mathematical_baseline_shifts_the_text_down."
+status = "supported"
+tests = [
+  "tests/features/test_text_baseline.py::test_dominant_baseline_moves_the_text_as_chromium_does",
+  "tests/features/test_text_baseline.py::test_values_that_keep_the_alphabetic_baseline",
+  "tests/features/test_text_baseline.py::test_the_metrics_follow_the_kind_of_the_family_list",
+  "tests/features/test_text_baseline.py::test_however_the_baseline_is_declared",
+  "tests/features/test_text_baseline.py::test_the_anchor_is_untouched",
+  "tests/features/test_text_baseline.py::test_under_a_scale_and_a_translation",
+  "tests/features/test_text_baseline.py::test_a_rotated_axis_label_on_its_central_baseline",
+  "tests/features/test_text_baseline.py::test_every_line_of_a_stacked_text_and_a_text_without_y",
+  "tests/features/test_text_baseline.py::test_a_smaller_run_on_a_central_baseline_is_centred_on_it",
+]
+note = "dominant-baseline on a text (attribute, style, style sheet, inherited from a group, or on a tspan that holds the whole text) moves the frame by the distance Chromium draws the text below its alphabetic position: middle 0.264 em (0.223 em in a serif face), central 0.35, hanging 0.72, mathematical 0.45, text-before-edge 0.9, text-after-edge and ideographic -0.2 em of the font size (monospace faces: 0.264 / 0.275 / 0.68 / 0.425 / 0.85 / -0.3); auto, alphabetic, text-top, text-bottom, use-script, no-change, reset-size and unknown values leave it. All 45 face x value combinations are measured in Chromium (chromium_text_probes.BASELINE_FACES for Arial, Times New Roman and Courier New) and the frame is asserted to 0.06 px of them; anchor, scale, translation, stacked lines, a text without y. The corpus form, central under rotate(-90), moves the label 0.35 em along its own downward direction (to the right). A run of another size in such a text is centred as the browser centres it (a:rPr baseline). The face is not known at conversion: the metrics are those of the kind of the font-family list (its generic keyword or a known name; none = serif), so a face with other metrics than Arial / Times New Roman / Courier New is off by the difference of its ascent and descent (for these three: 0). svg2ooxml knew three of the values at other offsets (middle 0.2025, central 0.4, hanging 0.8 em) and shifted text-top / text-bottom, which a browser does not."
 
 [[feature]]
 id = "text.alignment-baseline"
 group = "text"
-status = "pending"
-tests = []
-note = "DEFECT: alignment-baseline on a tspan is ignored silently (hanging should lower the run by about 0.72 em, as Chromium does; the run keeps the alphabetic baseline): tests/defects/test_text_pending.py::test_alignment_baseline_hanging_on_a_tspan. Not in the corpus."
+status = "supported"
+tests = [
+  "tests/features/test_text_baseline.py::test_the_rise_of_an_inline_run",
+  "tests/features/test_text_baseline.py::test_however_the_baseline_is_declared",
+  "tests/features/test_text_baseline.py::test_the_output_is_schema_valid",
+]
+note = "alignment-baseline on a tspan lowers or raises that run by the same table as dominant-baseline (hanging 0.72 em below, central 0.35, middle 0.264, mathematical 0.45, text-before-edge 0.9, text-after-edge 0.2 em above; baseline / auto nothing), written as a:rPr baseline = rise / font size x 0.62 on a run sized font size / 0.62 (see text.sub-superscript-dy for the 0.62); on the text element itself it moves the frame (and wins over dominant-baseline there). Chromium's positions for every value: chromium_text_probes.INLINE_RISES. svg2ooxml ignored the property."
 
 [[feature]]
 id = "text.baseline-shift"
 group = "text"
-status = "pending"
-tests = []
-note = "sub, super, numbers and percentages become a native run baseline of -25000 / +30000 (the sign is right, the magnitude is quantised; pins in tests/defects/test_text_pins.py). DEFECT: baseline-shift in em is ignored (run stays on the baseline): tests/defects/test_text_pending.py::test_baseline_shift_in_em."
+status = "supported"
+tests = [
+  "tests/features/test_text_baseline.py::test_the_rise_of_an_inline_run",
+  "tests/features/test_text_baseline.py::test_a_raised_run_is_written_larger_by_what_a_renderer_shrinks_it",
+  "tests/features/test_text_baseline.py::test_baseline_shift_however_it_is_declared",
+  "tests/features/test_text_baseline.py::test_baseline_shift_on_the_text_moves_the_line",
+  "tests/features/test_text_baseline.py::test_runs_keep_anchor_rotation_and_scale",
+  "tests/test_text.py::test_baseline_shift_super_becomes_a_native_superscript",
+]
+note = "baseline-shift on a tspan raises the run by the value Chromium uses: sub / super = -/+ half the font's height (0.55 em: 11 px at 20 px, 5.5 px for a 10 px run), a length (5, -5, 3pt), em and % of the run's font size (0.5em and 50% of 20 px = 10 px), by attribute, style or style sheet; 0, baseline and invalid values leave the run plain; not inherited from a group; on the text element it moves the frame. The run stays in the one frame with a:rPr baseline = rise / font size x 0.62 and sz = size / 0.62, so baseline x sz is the rise itself (asserted for all 24 forms in chromium_text_probes.INLINE_RISES, which Chromium reproduces). Before, sub / super and every length collapsed to -25 % / +30 % and em was dropped."
 
 [[feature]]
 id = "text.sub-superscript-dy"
@@ -1059,13 +1080,15 @@ tests = [
   "tests/features/test_text_runs.py::test_dy_adds_up_along_the_text",
   "tests/features/test_text_runs.py::test_dy_in_em_is_relative_to_the_font_size",
   "tests/features/test_text_runs.py::test_script_run_size_compensates_the_renderers_automatic_shrink_within_five_percent",
-  "tests/features/test_text_runs.py::test_shift_magnitude_is_quantised_to_the_sign_error_bound",
+  "tests/features/test_text_runs.py::test_the_shift_is_the_dy_itself",
+  "tests/features/test_text_baseline.py::test_a_dy_on_the_first_characters_moves_the_line_and_later_ones_are_runs",
+  "tests/features/test_text_baseline.py::test_the_characters_after_a_dy_tspan_stay_shifted_as_in_a_browser",
   "tests/features/test_text_runs.py::test_the_alignment_of_a_text_with_a_script_run_is_kept",
   "tests/features/test_text_runs.py::test_a_script_run_between_plain_text_keeps_the_formula_in_order",
   "tests/test_text.py::test_dy_shift_becomes_a_native_subscript_in_one_text_box",
   "tests/test_text.py::test_no_private_marker_characters_reach_the_slide",
 ]
-note = "An inline tspan shifted by dy stays a run of one frame (one paragraph, alignment kept, top 0.8 em above y) with a:rPr baseline -25000 (dy > 0, subscript) or +30000 (dy < 0, superscript); dy adds up along the text and a later dy that shifts back is plain, dy in em works. APPROXIMATE: the shift is quantised to those two values whatever the dy (dy 1..12 all give -25000), and the run is written at size / 0.62 (15 pt for a 12 px = 9 pt script) because PowerPoint and LibreOffice shrink a baseline run: asserted to land within 5 % of the SVG size (9.3 against 9 pt); ink not verified in PowerPoint. The internal sub/superscript marks U+E000/U+E001 never reach the slide, but they also eat the same characters in the user's text (text.private-use)."
+note = "An inline tspan shifted by dy stays a run of one frame (one paragraph, alignment kept, top 0.8 em above y) raised or lowered by exactly its dy: a:rPr baseline = -dy / font size x 0.62 on a run written at size / 0.62, so baseline x sz = the dy (dy 5 on a 12 px run: -25833 at 14.52 pt). dy adds up along the text, a later dy that shifts back is plain again, em is the tspan's own em, and the characters after the tspan stay shifted as in Chromium (a dy is not undone at the end tag); a dy on the first characters moves the frame instead. APPROXIMATE: the 0.62 is the share of its nominal size at which LibreOffice draws a shifted run (checked by eye against Chromium); PowerPoint's share is not verified here, and a different share changes both the drawn size and the rise of such a run by the same factor."
 
 [[feature]]
 id = "text.tspan-lines"
@@ -1493,11 +1516,14 @@ note = "Combining marks (single, stacked, on Greek and math letters, Devanagari 
 [[feature]]
 id = "text.private-use"
 group = "text"
-status = "pending"
-tests = []
-note = "Private-use characters other than U+E000/U+E001 (U+F0B7, U+E123, plane 15), a U+FEFF byte order mark at the start of the string given to convert_text (also after which an XML declaration follows) or of a file, and a U+FEFF inside a text (dropped, zero width) are fine (pins in tests/defects/test_text_pins.py). DEFECT: U+E000 and U+E001 in the source are the converter's own sub/superscript marks: 'e' + U+E000 + 'x' + U+E001 + 'y' becomes 'exy' as one subscript run, and a text that is only U+E000 produces no box: tests/defects/test_text_pending.py::test_private_use_marks_in_the_source_are_ordinary_characters, ::test_a_lone_private_use_character_survives."
-
-# ======== bitmaps: 位图 ========
+status = "supported"
+tests = [
+  "tests/features/test_text_alphabetic.py::test_private_use_characters_are_ordinary_characters",
+  "tests/features/test_text_alphabetic.py::test_private_use_characters_in_tspans_and_beside_real_script_runs",
+  "tests/features/test_text_alphabetic.py::test_the_converters_own_marks_in_the_source_are_ordinary_characters_too",
+  "tests/features/test_text_alphabetic.py::test_other_private_use_characters_are_kept",
+]
+note = "No character is reserved: private-use characters (U+E000, U+E001, U+E123, U+F0B7, U+F8FF, plane 15), alone, between other characters, in tspans and beside real sub/superscript runs come out unchanged as ordinary runs; so do the noncharacters U+FDD0..U+FDD2 the converter itself uses to carry run boundaries through svg2ooxml (they are escaped in the source text, svgpptx.text_marks). A U+FEFF byte order mark at the start of the string or file is accepted and one inside a text is dropped (zero width). Before, U+E000 / U+E001 were the converter's sub/superscript marks and vanished from the user's text."
 
 [[feature]]
 id = "bitmaps.format-png"

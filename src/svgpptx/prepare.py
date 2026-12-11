@@ -27,7 +27,8 @@ from .rounded_rects import rounded_rects_to_paths
 from .shape_rules import apply_shape_rules
 from .text_encode import encode_texts
 from .text_marks import Plan
-from .text import mark_script_runs, split_stacked_texts, tag_rotated_texts
+from .text import split_stacked_texts, tag_rotated_texts
+from .text_baseline import resolve_baselines
 from .text_space import drop_undrawn_children, normalise_whitespace
 from .transforms import normalise_transforms
 from .text_flow import flatten_tspans
@@ -115,13 +116,14 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     split = split_stacked_texts(root)
     styled += normalise_whitespace(root)  # the lines split off start and end clean
     styled += flatten_tspans(root)  # after splitting: the lines' inline tspans become flat runs
-    scripts = mark_script_runs(root)  # before tagging: a shifted tspan would break the text into several boxes
+    baselines = resolve_baselines(root)  # before tagging: a shifted tspan would break the text into several boxes, and y moves
+    scripts = baselines.runs_shifted
     rotated = tag_rotated_texts(root)  # after splitting, so every line carries its own anchor
     encoded = encode_texts(root)  # after every text rewrite: what svg2ooxml loses is written into the characters
     collapsed = collapse_wrappers(root)  # last: every step above read the groups as written
     check_limits(root)
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
-            or shapes.removed or transforms.changed or elliptical or external.total or collapsed or encoded.texts_marked
+            or baselines.rewritten or shapes.removed or transforms.changed or elliptical or external.total or collapsed or encoded.texts_marked
             or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
                                                    unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0

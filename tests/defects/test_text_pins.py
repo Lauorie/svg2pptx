@@ -63,42 +63,6 @@ def test_text_in_a_link_in_a_switch_and_in_a_nested_svg_is_drawn_once(convert: C
     assert [b.text for b in boxes(convert(body)[1])] == ["Hi"]
 
 
-# --- text.dominant-baseline (approximate for the values below; the two wrong ones are xfails) --------
-# Chromium's shift of the box relative to the alphabetic baseline, in em of a 20 px Liberation Sans text.
-
-CHROMIUM_SHIFT = {"middle": 0.225, "central": 0.35, "hanging": 0.72, "text-after-edge": -0.2, "ideographic": -0.2,
-                  "alphabetic": 0.0, "auto": 0.0, "use-script": 0.0, "no-change": 0.0, "reset-size": 0.0}
-
-
-@pytest.mark.parametrize("value", sorted(CHROMIUM_SHIFT))
-def test_dominant_baseline_within_a_fifth_of_an_em_of_the_browser(convert: Convert, value: str) -> None:
-    base = only_box(convert(text())[1]).y
-    shifted = only_box(convert(text(f'dominant-baseline="{value}"'))[1])
-    assert shifted.y - base == pytest.approx(CHROMIUM_SHIFT[value] * 20, abs=0.21 * 20)
-    assert shifted.x == pytest.approx(10, abs=0.06)
-
-
-def test_dominant_baseline_from_a_style_declaration_and_a_rotated_axis_label(convert: Convert) -> None:
-    base = only_box(convert(text())[1]).y
-    assert only_box(convert(text('style="dominant-baseline:middle"'))[1]).y - base == pytest.approx(4.05, abs=0.3)
-    label = '<text x="264" y="147" text-anchor="middle" dominant-baseline="central" font-size="12" transform="rotate(-90 264 147)">Acc</text>'
-    box = only_box(convert(label)[1])
-    assert box.rot == pytest.approx(270, abs=0.001)
-
-
-# --- text.baseline-shift ----------------------------------------------------------------------------
-
-@pytest.mark.parametrize("value,baseline", [("sub", -25000), ("super", 30000), ("5", 30000), ("-5", -25000), ("50%", 30000), ("-50%", -25000)])
-def test_baseline_shift_becomes_a_native_script_run_with_the_right_sign(convert: Convert, value: str, baseline: int) -> None:
-    box = only_box(convert(text("", f'E<tspan baseline-shift="{value}">2</tspan>x'))[1])
-    assert [(r.text, r.baseline) for r in box.runs] == [("E", None), ("2", baseline), ("x", None)]
-
-
-def test_baseline_shift_zero_and_baseline_stay_plain(convert: Convert) -> None:
-    for value in ("0", "baseline"):
-        assert [r.baseline for r in only_box(convert(text("", f'E<tspan baseline-shift="{value}">2</tspan>'))[1]).runs] == [None, None]
-
-
 # --- text.tspan-positioning -------------------------------------------------------------------------
 
 def test_x_and_y_lists_place_one_box_per_character(convert: Convert) -> None:
@@ -114,7 +78,6 @@ def test_dx_and_dy_lists_accumulate_with_the_glyph_advance(convert: Convert) -> 
     xs = [15, 15 + advance + 10, 15 + advance + 10 + advance + 15, 15 + advance + 10 + advance + 15 + advance]
     assert [g.x for g in glyphs] == pytest.approx(xs, abs=0.06)
     assert [g.y for g in glyphs] == pytest.approx([34, 39, 49, 49], abs=0.06)
-
 
 
 def test_a_dx_gap_is_character_spacing_on_the_character_before_it(convert: Convert) -> None:
@@ -177,7 +140,6 @@ def test_decoration_on_the_text_reaches_its_tspans(convert: Convert) -> None:
 # --- text.letter-spacing ----------------------------------------------------------------------------
 
 
-
 # --- text.writing-mode ------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("attributes", ['writing-mode="tb"', 'writing-mode="vertical-rl"', 'style="writing-mode:vertical-rl"'])
@@ -221,10 +183,6 @@ def test_text_on_a_path_keeps_its_characters(convert: Convert) -> None:
 # --- text.whitespace-collapse / text.xml-space-preserve ---------------------------------------------
 
 
-
-
-
-
 # --- text.fill-and-stroke ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("fill,colour", [("red", "FF0000"), ("#0f0", "00FF00"), ("#336699", "336699"), ("rgb(255,0,0)", "FF0000")])
@@ -261,16 +219,6 @@ def test_stroke_none_on_a_tspan_removes_the_outline_of_that_run(convert: Convert
 
 
 # --- text.characters-alphabetic / text.cjk / text.private-use ---------------------------------------
-
-
-
-
-def test_other_private_use_characters_are_kept(convert: Convert) -> None:
-    for sample in ("priv  icon ", "", "\U000f0000 plane 15"):
-        assert only_box(convert(text(content=sample))[1]).text == sample
-
-
-
 
 
 # --- empty and whitespace-only texts, very long strings ---------------------------------------------
