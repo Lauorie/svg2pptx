@@ -17,6 +17,8 @@ from typing import Optional, Tuple
 import html5lib
 from lxml import etree
 
+from .nesting import NestingTooDeepError
+
 logger = logging.getLogger(__name__)
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
@@ -36,7 +38,28 @@ def _numeric_entities(svg_text: str) -> str:
 
 
 def _to_lxml(node: ElementTree.Element) -> Optional[etree._Element]:
-    """Copy an html5lib (ElementTree) subtree into lxml, dropping what lxml cannot hold."""
+    """Copy an html5lib (ElementTree) subtree into lxml, dropping what lxml cannot hold (iteratively: input may nest deeply)."""
+    top = _copy_element(node)
+    if top is None:
+        return None
+    pending = [(node, top)]
+    while pending:
+        source, copy = pending.pop()
+        for child in source:
+            converted = _copy_element(child)
+            if converted is not None:
+                copy.append(converted)
+                pending.append((child, converted))
+            elif child.tail:  # keep the characters that followed a dropped node
+                if len(copy):
+                    copy[-1].tail = (copy[-1].tail or "") + child.tail
+                else:
+                    copy.text = (copy.text or "") + child.tail
+    return top
+
+
+def _copy_element(node: ElementTree.Element) -> Optional[etree._Element]:
+    """A childless lxml copy of one html5lib element with its attributes, text and tail; None for comments and unusable tags."""
     if not isinstance(node.tag, str):
         return None  # comments
     try:
@@ -51,15 +74,6 @@ def _to_lxml(node: ElementTree.Element) -> Optional[etree._Element]:
         except ValueError:
             logger.warning("dropped malformed attribute %r", name)
     copy.text, copy.tail = node.text, node.tail
-    for child in node:
-        converted = _to_lxml(child)
-        if converted is not None:
-            copy.append(converted)
-        elif child.tail:  # keep the characters that followed a dropped node
-            if len(copy):
-                copy[-1].tail = (copy[-1].tail or "") + child.tail
-            else:
-                copy.text = (copy.text or "") + child.tail
     return copy
 
 
@@ -82,12 +96,15 @@ def parse_svg(svg_text: str) -> Tuple[etree._Element, bool]:
 
     Raises:
         InvalidSvgError: When no ``<svg>`` root can be recovered at all.
+        NestingTooDeepError: When the elements nest more than 2000 deep.
     """
     strict = etree.XMLParser(huge_tree=True, resolve_entities=False, no_network=True)
     data = svg_text.encode("utf-8")
     try:
         return _require_svg(etree.fromstring(data, strict)), False
     except etree.XMLSyntaxError as error:
+        if "Excessive depth" in str(error):  # libxml2's limit of 2048 nested elements
+            raise NestingTooDeepError("the SVG nests more than 2000 elements deep") from error
         logger.warning("SVG is not well-formed XML (%s); parsing leniently", error)
     repaired = _numeric_entities(svg_text)
     try:

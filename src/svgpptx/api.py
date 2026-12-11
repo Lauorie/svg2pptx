@@ -28,6 +28,7 @@ from .bitmaps import BitmapConfig
 from .lenient import InvalidSvgError
 from .external_resources import private_font_cache
 from .package import read_slide, repair_package, summarize
+from .nesting import NestingTooDeepError
 from .prepare import PrepareStats, prepare_svg
 from .slide_fixes import PROBE_SVG, ConverterQuirks, detect_quirks
 
@@ -50,6 +51,7 @@ class ErrorCode(str, Enum):
     NOT_UTF8 = "not_utf8"                      # the SVG file is not UTF-8 text
     INVALID_SVG = "invalid_svg"                # not an SVG document at all
     EMPTY_SVG = "empty_svg"                    # nothing to draw: empty, truncated, or only definitions
+    NESTING_TOO_DEEP = "nesting_too_deep"      # elements nest too deeply (see ``nesting``): over 2000 levels, or over 200 that cannot be merged
     OUTPUT_NOT_WRITABLE = "output_not_writable"  # the target directory cannot be created or written
     CONVERSION_FAILED = "conversion_failed"    # the converter itself failed; see the message
 
@@ -204,6 +206,8 @@ class Converter:
             prepared, prepare_stats = prepare_svg(svg_text, self._bitmaps)
         except InvalidSvgError as error:
             raise _Failure(ErrorCode.INVALID_SVG, str(error)) from error
+        except NestingTooDeepError as error:
+            raise _Failure(ErrorCode.NESTING_TOO_DEEP, str(error)) from error
         except Exception as error:  # noqa: BLE001 - whatever a hostile document triggers must become a result
             raise _Failure(ErrorCode.CONVERSION_FAILED, f"preparing the SVG failed: {error!r}") from error
         try:
@@ -245,7 +249,7 @@ class Converter:
             "shapes_removed": prepare_stats.shapes_removed, "paths_truncated": prepare_stats.paths_truncated,
             "geometry_rewritten": prepare_stats.geometry_rewritten, "rects_as_paths": prepare_stats.rects_as_paths,
             "transforms_rewritten": prepare_stats.transforms_rewritten, "transforms_ignored": prepare_stats.transforms_ignored,
-            "external_fonts_dropped": prepare_stats.external_dropped, "shapes_invalid": prepare_stats.shapes_invalid, "unsupported_check_errors": prepare_stats.unsupported_check_errors,
+            "external_fonts_dropped": prepare_stats.external_dropped, "groups_collapsed": prepare_stats.groups_collapsed, "shapes_invalid": prepare_stats.shapes_invalid, "unsupported_check_errors": prepare_stats.unsupported_check_errors,
             "root_rels_added": repairs.root_rels_added, **asdict(repairs.slides), **asdict(summary),
         }
         return stats, _warnings(prepare_stats)

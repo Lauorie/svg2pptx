@@ -108,6 +108,7 @@ else:
 | `invalid_svg` | 内容不是 SVG 文档（容错解析也解析不出 `<svg>` 根） |
 | `empty_svg` | 没有可画的东西：空文件、被截断的 SVG、只有定义 |
 | `output_not_writable` | 目标目录建不出来或写不进去 |
+| `nesting_too_deep` | 元素嵌套太深：超过 2000 层，或合并无意义的包装 `<g>` 之后仍超过 200 层，或带 `clip-path` / `mask` / `filter` 等无法合并的 `<g>` 嵌套过深（svg2ooxml 的 `Group.bbox` 按 2^层数 递归，转换会卡住）。浏览器画得出来，但这样的输入不是正常的图 |
 | `conversion_failed` | 转换过程本身出错，详见 `error_message` |
 
 `warnings`（`svgpptx.ConversionWarning`）：
@@ -124,6 +125,7 @@ else:
 
 - UTF-8 编码的 SVG（带 BOM 也可），每个 SVG 生成一页幻灯片，页面比例取 SVG 的 `viewBox`。
 - 位图必须以 base64 内嵌（`data:image/...;base64,`）。指向路径、`file://`、`http://` 的图片会被**直接去掉**（`stats` 里 `images_external_dropped` 计数，同时出 `external_images_dropped` 警告）。
+- 嵌套：12 层以内的 `<g>` 照原样变成 PPT 组；更深处没有 `clip-path` / `mask` / `filter` / `id` 被引用等实质内容的包装组会被合并进父级（`transform` 相乘、可继承属性下推、单子元素时 `opacity` 相乘），统计里 `groups_collapsed` 是合并个数。仍然太深的输入返回 `nesting_too_deep`。
 - 转换过程不访问网络、不在目标目录与临时目录之外写文件（含 `~/.cache`）；网络字体和 `@import` 会被去掉并出 `external_fonts_dropped` 警告。
 - 文件大小上限默认 256 MiB（内嵌位图会先被降采样）。
 
