@@ -10,3 +10,5 @@ __pycache__/
 .coverage
 htmlcov/
 mutants/
+tools/oxml-validate/bin/
+tools/oxml-validate/obj/
