@@ -15,9 +15,12 @@ from lxml import etree
 
 from .bitmaps import BitmapConfig, BitmapStats, rewrite_bitmaps
 from .css import inline_css, normalise_font_weights
+from .canvas import NothingToDrawError, normalise_canvas
+from .complexity import TooComplexError, check_complexity, limit_dashes
 from .css_geometry import apply_css_geometry
 from .external_resources import drop_external_resources
 from .lenient import parse_svg
+from .numbers import sanitise_numbers
 from .nesting import MAX_PARSE_DEPTH, NestingTooDeepError, check_limits, check_text_depth, collapse_wrappers, depth_of
 from .markers import inherit_markers, tag_marked_lines
 from .rounded_rects import rounded_rects_to_paths
@@ -52,6 +55,10 @@ class PrepareStats:
     transforms_ignored: int = 0   # ``transform`` attributes the grammar rejects, dropped as a browser ignores them
     shapes_invalid: int = 0       # shapes removed for an invalid value (bad token, negative size); zero sizes are not counted
     unsupported_check_errors: int = 0  # detectors that raised (their features may be used undetected)
+    numbers_invalid: int = 0      # attributes removed for a number that is not a number or overflows (``numbers``, ``canvas``)
+    numbers_clamped: int = 0      # absurdly large lengths clamped (``numbers``)
+    dashes_dropped: int = 0       # strokes with too many dashes drawn solid (``complexity``)
+    canvas_scaled: bool = False   # a canvas larger than any slide, shrunk to fit one (``canvas``)
     groups_collapsed: int = 0     # wrapper groups nested too deep for svg2ooxml, merged into their parents (``nesting``)
     external_dropped: int = 0     # web fonts and @import rules removed (svg2ooxml would fetch them; see ``external_resources``)
 
@@ -68,6 +75,8 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
 
     Raises:
         InvalidSvgError: When the input is not an SVG document.
+        TooComplexError: When the document has too many shapes (see ``complexity``).
+        NothingToDrawError: When the canvas has zero width or height.
         NestingTooDeepError: When the nesting is too deep to convert (see ``nesting``).
     """
     before = len(svg_text.encode("utf-8"))
@@ -75,6 +84,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     if depth_of(root) > MAX_PARSE_DEPTH:
         raise NestingTooDeepError(f"the SVG nests more than {MAX_PARSE_DEPTH} elements deep")
     check_text_depth(root)  # the tspan walkers below recurse
+    check_complexity(root)  # before any pass that is not linear
     external = drop_external_resources(root)  # first: nothing below may see a reference the converter would fetch
     as_written, failed_first = run_detectors(root)  # before any rewrite: constructs a later step removes are still seen
     styled = inline_css(root)  # first: everything below reads plain attributes
@@ -83,8 +93,11 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     check_errors = failed_first + failed_second
     if unsupported:
         logger.warning("unsupported SVG features: %s", ", ".join(unsupported))
+    sanitised = sanitise_numbers(root)  # after the CSS: style declarations are attributes now; before everything that reads numbers
+    canvas = normalise_canvas(root)
     geometry = apply_css_geometry(root)  # CSS geometry properties become attributes, before the shape rules read them
     shapes = apply_shape_rules(root)
+    dashes = limit_dashes(root)  # after the path data is normalised, before svg2ooxml expands the dashes
     transforms = normalise_transforms(root)
     elliptical = rounded_rects_to_paths(root)  # needs the final transforms
     styled += normalise_font_weights(root)
@@ -101,7 +114,8 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     collapsed = collapse_wrappers(root)  # last: every step above read the groups as written
     check_limits(root)
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
-            or shapes.removed or transforms.changed or elliptical or external.total or collapsed):
+            or shapes.removed or transforms.changed or elliptical or external.total or collapsed
+            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
                                                    unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0
     text = etree.tostring(root, encoding="unicode")
@@ -109,4 +123,5 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
                               unsupported, shapes.removed, shapes.truncated, shapes.rewritten + geometry,
                               rects_as_paths=elliptical, transforms_rewritten=transforms.changed,
                               transforms_ignored=transforms.ignored, shapes_invalid=shapes.invalid,
-                              unsupported_check_errors=check_errors, external_dropped=external.total, groups_collapsed=collapsed)
+                              unsupported_check_errors=check_errors, external_dropped=external.total, groups_collapsed=collapsed,
+                              numbers_invalid=sanitised.invalid + canvas.invalid, numbers_clamped=sanitised.clamped, canvas_scaled=canvas.scaled, dashes_dropped=dashes)

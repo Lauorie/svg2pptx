@@ -66,7 +66,10 @@ def parse_attribute(text: str) -> Optional[Matrix]:
             number = NUMBER.match(text, pos)
             if not number:
                 break
-            values.append(float(number.group()))
+            value = float(number.group())
+            if not math.isfinite(value):
+                return None  # 1e309 overflows: the attribute is invalid and ignored, as in Chromium
+            values.append(value)
             pos = number.end()
         if pos >= end or text[pos] != ")" or len(values) not in ATTRIBUTE_FUNCTIONS[match.group(1)]:
             return None

@@ -19,6 +19,7 @@ from .geometry import length, tag
 POSITIONING = ("x", "y", "dx", "dy", "rotate", "id")
 NO_BREAK_SPACE = " "
 SPACE_WIDTH_IN_EM = 0.28
+MAX_GAP_SPACES = 1000  # a dx of 1e9 must not become a billion characters
 DEFAULT_FONT_SIZE = 16.0
 # (styling, dy to apply before it, characters); styling None marks characters of the text itself.
 Segment = Tuple[Optional[Dict[str, str]], Optional[str], str]
@@ -44,7 +45,7 @@ def _gap(dx: Optional[str], font_size: float) -> str:
     width = length(dx) if dx else None
     if not width or width <= 0 or font_size <= 0:
         return ""
-    return NO_BREAK_SPACE * max(1, round(width / (SPACE_WIDTH_IN_EM * font_size)))
+    return NO_BREAK_SPACE * min(MAX_GAP_SPACES, max(1, round(width / (SPACE_WIDTH_IN_EM * font_size))))
 
 
 def _segments(node: etree._Element, styling: Dict[str, str], font_size: float, pending_dy: List[str],

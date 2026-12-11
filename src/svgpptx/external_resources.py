@@ -77,6 +77,8 @@ def _clean_font_face(rule: Any) -> Tuple[Optional[str], bool]:
     kept: List[str] = []
     lost = False
     for item in tinycss2.parse_declaration_list(rule.content, skip_comments=True, skip_whitespace=True):
+        if item.type == "error":
+            continue  # a malformed declaration; tinycss2 cannot write it back and a browser ignores it
         if item.type != "declaration" or item.lower_name != "src":
             others.append(item.serialize())
             continue
@@ -97,6 +99,9 @@ def _clean_sheet(text: str) -> Tuple[str, int, int]:
     out: List[str] = []
     changed = False
     for rule in tinycss2.parse_stylesheet(text, skip_comments=True, skip_whitespace=True):
+        if rule.type == "error":  # cannot be written back; a browser skips it
+            changed = True
+            continue
         keyword = rule.lower_at_keyword if rule.type == "at-rule" else None
         if keyword == "import":
             imports += 1

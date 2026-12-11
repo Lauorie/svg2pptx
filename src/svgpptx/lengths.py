@@ -12,7 +12,7 @@ from typing import Mapping, Optional, Tuple
 
 from lxml import etree
 
-from .geometry import tag
+from .geometry import finite_float, tag
 
 LENGTH = re.compile(r"^\s*([-+]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?)\s*([a-zA-Z]*|%)\s*$")
 ABSOLUTE: Mapping[str, float] = {"": 1.0, "px": 1.0, "pt": 4.0 / 3.0, "pc": 16.0, "in": 96.0, "cm": 96.0 / 2.54, "mm": 96.0 / 25.4,
@@ -26,7 +26,10 @@ FONT_KEYWORDS: Mapping[str, float] = {"xx-small": 9.0, "x-small": 10.0, "small":
 def parse_length(text: Optional[str]) -> Optional[Tuple[float, str]]:
     """Split a length into its number and lower-case unit (``%`` included); None when it is not one."""
     match = LENGTH.match(text) if text is not None else None
-    return (float(match.group(1)), match.group(2).lower()) if match else None
+    if not match:
+        return None
+    number = float(match.group(1))
+    return (number, match.group(2).lower()) if math.isfinite(number) else None  # 1e309 overflows: invalid
 
 
 def font_size_px(node: etree._Element) -> float:
@@ -65,7 +68,7 @@ def viewport_box(node: etree._Element) -> Optional[Tuple[float, float, float, fl
         if element.tag != tag("svg"):
             continue
         try:
-            numbers = [float(v) for v in re.split(r"[\s,]+", (element.get("viewBox") or "").strip()) if v]
+            numbers = [finite_float(v) for v in re.split(r"[\s,]+", (element.get("viewBox") or "").strip()) if v]
         except ValueError:
             numbers = []
         if len(numbers) == 4 and numbers[2] > 0 and numbers[3] > 0:

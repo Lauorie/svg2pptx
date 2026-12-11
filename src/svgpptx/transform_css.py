@@ -45,8 +45,15 @@ def _angle(token: object) -> float:
     if kind == "number" and token.value == 0:  # type: ignore[attr-defined]
         return 0.0
     if kind == "dimension" and token.lower_unit in ANGLE_UNITS:  # type: ignore[attr-defined]
-        return float(token.value) * ANGLE_UNITS[token.lower_unit]  # type: ignore[attr-defined]
+        return _finite(float(token.value) * ANGLE_UNITS[token.lower_unit])  # type: ignore[attr-defined]
     raise Invalid
+
+
+def _finite(value: float) -> float:
+    """The value, or ``Invalid`` when it overflowed to infinity (``1e309``) or is not a number."""
+    if not math.isfinite(value):
+        raise Invalid
+    return value
 
 
 def length_token(token: object, node: etree._Element, reference: float) -> float:
@@ -57,12 +64,12 @@ def length_token(token: object, node: etree._Element, reference: float) -> float
     if kind == "number" and token.value == 0:  # type: ignore[attr-defined]
         return 0.0
     if kind == "percentage":
-        return float(token.value) * reference / 100.0  # type: ignore[attr-defined]
+        return _finite(float(token.value) * reference / 100.0)  # type: ignore[attr-defined]
     if kind == "dimension":
         value = to_user_units(node, f"{token.value}{token.unit}", "x")  # type: ignore[attr-defined]
         if value is None:
             raise Unresolved
-        return value
+        return _finite(value)
     raise Invalid
 
 
@@ -72,7 +79,7 @@ def _number(token: object) -> float:
         raise Unresolved
     if kind != "number":
         raise Invalid
-    return float(token.value)  # type: ignore[attr-defined]
+    return _finite(float(token.value))  # type: ignore[attr-defined]
 
 
 def _arguments(function: object, low: int, high: int) -> list:

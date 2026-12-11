@@ -22,12 +22,15 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from svg2ooxml.common.boundary_types import DEFAULT_MAX_XML_BYTES
 from svg2ooxml.core.pptx_exporter import SvgToPptxExporter
 
 from .bitmaps import BitmapConfig
 from .lenient import InvalidSvgError
 from .external_resources import private_font_cache
 from .package import read_slide, repair_package, summarize
+from .complexity import TooComplexError
+from .canvas import NothingToDrawError
 from .nesting import NestingTooDeepError
 from .prepare import PrepareStats, prepare_svg
 from .slide_fixes import PROBE_SVG, ConverterQuirks, detect_quirks
@@ -51,6 +54,7 @@ class ErrorCode(str, Enum):
     NOT_UTF8 = "not_utf8"                      # the SVG file is not UTF-8 text
     INVALID_SVG = "invalid_svg"                # not an SVG document at all
     EMPTY_SVG = "empty_svg"                    # nothing to draw: empty, truncated, or only definitions
+    TOO_COMPLEX = "too_complex"                # more shapes than can be converted in reasonable time (see ``complexity``)
     NESTING_TOO_DEEP = "nesting_too_deep"      # elements nest too deeply (see ``nesting``): over 2000 levels, or over 200 that cannot be merged
     OUTPUT_NOT_WRITABLE = "output_not_writable"  # the target directory cannot be created or written
     CONVERSION_FAILED = "conversion_failed"    # the converter itself failed; see the message
@@ -116,7 +120,7 @@ def _warnings(stats: PrepareStats) -> Tuple[ConversionWarning, ...]:
         found.append(ConversionWarning.EXTERNAL_IMAGES_DROPPED)
     if stats.bitmaps.unreadable:
         found.append(ConversionWarning.UNREADABLE_BITMAPS)
-    if stats.paths_truncated or stats.shapes_invalid or stats.transforms_ignored:
+    if stats.paths_truncated or stats.shapes_invalid or stats.transforms_ignored or stats.numbers_invalid:
         found.append(ConversionWarning.INVALID_GEOMETRY)
     if stats.external_dropped:
         found.append(ConversionWarning.EXTERNAL_FONTS_DROPPED)
@@ -206,10 +210,17 @@ class Converter:
             prepared, prepare_stats = prepare_svg(svg_text, self._bitmaps)
         except InvalidSvgError as error:
             raise _Failure(ErrorCode.INVALID_SVG, str(error)) from error
+        except TooComplexError as error:
+            raise _Failure(ErrorCode.TOO_COMPLEX, str(error)) from error
+        except NothingToDrawError as error:
+            raise _Failure(ErrorCode.EMPTY_SVG, str(error)) from error
         except NestingTooDeepError as error:
             raise _Failure(ErrorCode.NESTING_TOO_DEEP, str(error)) from error
         except Exception as error:  # noqa: BLE001 - whatever a hostile document triggers must become a result
             raise _Failure(ErrorCode.CONVERSION_FAILED, f"preparing the SVG failed: {error!r}") from error
+        if len(prepared) > DEFAULT_MAX_XML_BYTES // 4 and len(prepared.encode("utf-8")) > DEFAULT_MAX_XML_BYTES:
+            raise _Failure(ErrorCode.INPUT_TOO_LARGE, f"the SVG is over {DEFAULT_MAX_XML_BYTES} bytes once its bitmaps are shrunk; "
+                                                      "svg2ooxml refuses documents that large")
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=f".{target.stem}.", suffix=".partial.pptx")
@@ -249,7 +260,8 @@ class Converter:
             "shapes_removed": prepare_stats.shapes_removed, "paths_truncated": prepare_stats.paths_truncated,
             "geometry_rewritten": prepare_stats.geometry_rewritten, "rects_as_paths": prepare_stats.rects_as_paths,
             "transforms_rewritten": prepare_stats.transforms_rewritten, "transforms_ignored": prepare_stats.transforms_ignored,
-            "external_fonts_dropped": prepare_stats.external_dropped, "groups_collapsed": prepare_stats.groups_collapsed, "shapes_invalid": prepare_stats.shapes_invalid, "unsupported_check_errors": prepare_stats.unsupported_check_errors,
+            "external_fonts_dropped": prepare_stats.external_dropped, "groups_collapsed": prepare_stats.groups_collapsed, "numbers_invalid": prepare_stats.numbers_invalid,
+            "numbers_clamped": prepare_stats.numbers_clamped, "canvas_scaled": prepare_stats.canvas_scaled, "dashes_dropped": prepare_stats.dashes_dropped, "values_clamped": repairs.values_clamped, "shapes_invalid": prepare_stats.shapes_invalid, "unsupported_check_errors": prepare_stats.unsupported_check_errors,
             "root_rels_added": repairs.root_rels_added, **asdict(repairs.slides), **asdict(summary),
         }
         return stats, _warnings(prepare_stats)

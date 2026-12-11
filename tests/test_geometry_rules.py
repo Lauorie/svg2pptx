@@ -120,7 +120,7 @@ def test_valid_transform_attributes(text: str, matrix: tuple) -> None:
     ("M10 10 A5 5 0 0 1 10 10", (10, 10, 0, 0)),
     ("M0 0 A1 1 0 0 1 100 0", (0, -50, 100, 50)),                    # radii too small are scaled up: the upper half circle of radius 50
     ("M0 0 A1 1 0 1 0 100 0", (0, 0, 100, 50)),
-    ("M0 0 L1e999 10 L20 30", (0, 0, 20, 30)),                      # an infinite point is ignored
+    ("M0 0 L1e999 10 L20 30", (0, 0, 0, 0)),                        # a number that overflows is an error in the data: drawn up to it (D21, as Chromium)
 ])
 def test_path_box_survives_degenerate_arcs_and_non_finite_numbers(d: str, box: tuple) -> None:
     assert path_box(d) == pytest.approx(box, abs=1e-6)

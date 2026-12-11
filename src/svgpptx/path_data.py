@@ -12,6 +12,7 @@ letter, and a number after ``Z`` is an error.
 """
 from __future__ import annotations
 
+import math
 import re
 import struct
 from dataclasses import dataclass
@@ -71,8 +72,11 @@ class _Reader:
         match = NUMBER.match(self.text, self.pos)
         if not match:
             return None
+        value = float(match.group())
+        if not math.isfinite(value):
+            return None  # 1e309 overflows: an error in the data, as in Chromium
         self.pos = match.end()
-        return float(match.group())
+        return value
 
     def flag(self) -> Optional[float]:
         if self.pos >= len(self.text) or self.text[self.pos] not in "01":

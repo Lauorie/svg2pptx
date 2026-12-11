@@ -18,10 +18,12 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.shapes.base import BaseShape
 
+from .emu_limits import clamp_numbers
 from .slide_fixes import ConverterQuirks, SlideFixes, fix_slide
 
 ROOT_RELS = "_rels/.rels"
 SLIDE_PREFIX = "ppt/slides/slide"
+PRESENTATION = "ppt/presentation.xml"
 _REL = "http://schemas.openxmlformats.org"
 ROOT_RELS_XML = (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -42,6 +44,7 @@ class Repairs:
 
     root_rels_added: bool
     slides: SlideFixes
+    values_clamped: int = 0  # out-of-range attributes brought into the schema's range (``emu_limits``)
 
 
 @dataclass(frozen=True)
@@ -71,10 +74,14 @@ def repair_package(pptx_path: Path, quirks: ConverterQuirks) -> Repairs:
     """
     temporary = pptx_path.with_name(pptx_path.name + ".repair")
     totals = {field.name: 0 for field in fields(SlideFixes)}
+    values_clamped = 0
     with zipfile.ZipFile(pptx_path) as source, zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as target:
         names = source.namelist()
         for name in names:
             data = source.read(name)
+            if name == PRESENTATION or (name.startswith(SLIDE_PREFIX) and name.endswith(".xml")):
+                data, clamped = clamp_numbers(data)
+                values_clamped += clamped
             if name.startswith(SLIDE_PREFIX) and name.endswith(".xml"):
                 data, fixes = fix_slide(data, quirks)
                 for field in fields(SlideFixes):
@@ -84,7 +91,7 @@ def repair_package(pptx_path: Path, quirks: ConverterQuirks) -> Repairs:
         if missing_rels:
             target.writestr(ROOT_RELS, ROOT_RELS_XML)
     shutil.move(temporary, pptx_path)
-    return Repairs(root_rels_added=missing_rels, slides=SlideFixes(**totals))
+    return Repairs(root_rels_added=missing_rels, slides=SlideFixes(**totals), values_clamped=values_clamped)
 
 
 def _walk(shapes: Iterable[BaseShape]) -> List[BaseShape]:

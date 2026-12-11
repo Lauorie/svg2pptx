@@ -109,6 +109,7 @@ else:
 | `empty_svg` | 没有可画的东西：空文件、被截断的 SVG、只有定义 |
 | `output_not_writable` | 目标目录建不出来或写不进去 |
 | `nesting_too_deep` | 元素嵌套太深：超过 2000 层，或合并无意义的包装 `<g>` 之后仍超过 200 层，或带 `clip-path` / `mask` / `filter` 等无法合并的 `<g>` 嵌套过深（svg2ooxml 的 `Group.bbox` 按 2^层数 递归，转换会卡住）。浏览器画得出来，但这样的输入不是正常的图 |
+| `too_complex` | 图元太多，svg2ooxml 的耗时按图元数平方增长：元素超过 30 万个、绘制的图形超过 4000 个（`<use>` 引用的内容重复计数，防止「引用炸弹」）、或某个渐变超过 500 个色标。最大的开发集文件只有 570 个图形 |
 | `conversion_failed` | 转换过程本身出错，详见 `error_message` |
 
 `warnings`（`svgpptx.ConversionWarning`）：
@@ -126,6 +127,7 @@ else:
 - UTF-8 编码的 SVG（带 BOM 也可），每个 SVG 生成一页幻灯片，页面比例取 SVG 的 `viewBox`。
 - 位图必须以 base64 内嵌（`data:image/...;base64,`）。指向路径、`file://`、`http://` 的图片会被**直接去掉**（`stats` 里 `images_external_dropped` 计数，同时出 `external_images_dropped` 警告）。
 - 嵌套：12 层以内的 `<g>` 照原样变成 PPT 组；更深处没有 `clip-path` / `mask` / `filter` / `id` 被引用等实质内容的包装组会被合并进父级（`transform` 相乘、可继承属性下推、单子元素时 `opacity` 相乘），统计里 `groups_collapsed` 是合并个数。仍然太深的输入返回 `nesting_too_deep`。
+- 数值：`NaN`、`inf`、写法不合法的数一律按浏览器的做法处理——属性无效被忽略（`transform` 无效即不变换，`tspan` 的坐标列表无效即忽略，宽高无效则该形状不画，路径画到出错处），出 `invalid_geometry` 警告（`numbers_invalid`）；单个长度溢出（`1e309`）视为极大，夹到 ±1e9（`numbers_clamped`）；`stdDeviation`/`numOctaves`/`order` 夹到 500/16/32（再大会让 svg2ooxml 耗尽内存）。画布宽高或 `viewBox` 为零得 `empty_svg`，为负或不合法则忽略；画布超过 5376 px（56 英寸，PowerPoint 的上限）时整体缩小（`canvas_scaled`）。包内超出 DrawingML 取值范围的整数被夹到范围内（`values_clamped`）。过密的 `stroke-dasharray`（一条描边超过 3000 段）改画实线（`dashes_dropped`）。
 - 转换过程不访问网络、不在目标目录与临时目录之外写文件（含 `~/.cache`）；网络字体和 `@import` 会被去掉并出 `external_fonts_dropped` 警告。
 - 文件大小上限默认 256 MiB（内嵌位图会先被降采样）。
 

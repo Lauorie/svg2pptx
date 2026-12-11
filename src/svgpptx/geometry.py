@@ -35,12 +35,25 @@ def remove_element(node: etree._Element) -> None:
     parent.remove(node)
 
 
+def finite_float(text: str) -> float:
+    """``float(text)``, but ``ValueError`` for ``nan``, ``inf`` and numbers too large for a float (``1e309``)."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"not a finite number: {text!r}")
+    return value
+
+
 def length(value: Optional[str], default: Optional[float] = None) -> Optional[float]:
     """Parse a plain or ``px`` SVG length; a missing attribute gives the default, other units None."""
     if value is None:
         return default
     match = NUMBER.match(value)
-    return float(match.group(1)) if match else None
+    if not match:
+        return None
+    try:
+        return finite_float(match.group(1))
+    except ValueError:
+        return None
 
 
 def box(node: etree._Element) -> Optional[Box]:
@@ -54,7 +67,7 @@ def box(node: etree._Element) -> Optional[Box]:
 def view_box(root: etree._Element) -> Optional[Box]:
     """The user-space rectangle shown by the document: its viewBox, else its width and height."""
     try:
-        values = [float(v) for v in re.split(r"[\s,]+", (root.get("viewBox") or "").strip()) if v]
+        values = [finite_float(v) for v in re.split(r"[\s,]+", (root.get("viewBox") or "").strip()) if v]
     except ValueError:
         values = []
     if len(values) == 4 and values[2] > 0 and values[3] > 0:
@@ -115,7 +128,7 @@ def parse_transform(value: Optional[str]) -> Matrix:
     matrix = IDENTITY
     for name, body in TRANSFORM.findall(value or ""):
         try:
-            values = [float(v) for v in re.split(r"[\s,]+", body.strip()) if v]
+            values = [finite_float(v) for v in re.split(r"[\s,]+", body.strip()) if v]
         except ValueError:
             continue
         step = _one(name, values)

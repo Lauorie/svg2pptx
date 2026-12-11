@@ -76,3 +76,9 @@ def test_an_embedded_font_is_still_embedded_and_leaves_no_cache(tmp_path: Path, 
     with zipfile.ZipFile(tmp_path / "a.pptx") as package:
         assert any(name.startswith("ppt/fonts/") for name in package.namelist())
     assert list(home.iterdir()) == []
+
+
+def test_malformed_rules_in_a_style_sheet_are_skipped_not_fatal() -> None:
+    """Fuzz cases 137, ...: a rule tinycss2 reports as a parse error cannot be serialised."""
+    out = sheet("@font-face{font-family:A;src:url(https://x.invalid/a.ttf);0;} @font-face{;;src:url(data:font/ttf;base64,AAEA);:} p{fill:red}")
+    assert "x.invalid" not in out and "data:font/ttf;base64,AAEA" in out and "p{fill:red}" in out

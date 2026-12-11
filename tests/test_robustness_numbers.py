@@ -1,0 +1,158 @@
+"""D21: NaN, infinities, overflowing and absurd numbers end in a defined result and a schema-valid package.
+
+Chromium (checked with ``acceptance.render_chromium``) ignores an invalid ``transform``, an invalid list
+(``tspan`` ``y``), a negative root size and a bad ``viewBox``; draws nothing for a shape with an invalid size or
+path data; and treats a single length that overflows (``x="1e309"``) as enormous.
+"""
+from __future__ import annotations
+
+import zipfile
+from pathlib import Path
+from typing import Callable, List, Optional, Tuple
+
+import pytest
+from lxml import etree
+
+from acceptance.validate_xsd import validate
+from conftest import A, P, shapes, slide_root
+from features.shapegeom import frame_px
+from svgpptx import ConversionResult, ConversionWarning, Converter, ErrorCode
+from svgpptx.emu_limits import clamp_numbers
+
+NS = "http://www.w3.org/2000/svg"
+TOKENS = ["NaN", "inf", "-inf", "1e309", "-1e309", "1e30", "-1e30", "1e300", "99999999999999999999", "1e-400"]
+ONE = "<rect x='10' y='10' width='20' height='20' fill='red'/>"
+TEMPLATES = {
+    "rect.x": "<rect x='{v}' y='10' width='20' height='20' fill='red'/>",
+    "rect.width": "<rect x='10' y='10' width='{v}' height='20' fill='red'/>",
+    "rect.stroke-width": "<rect width='20' height='20' fill='red' stroke='blue' stroke-width='{v}'/>",
+    "rect.dasharray": "<rect width='20' height='20' fill='none' stroke='blue' stroke-dasharray='{v} 2'/>",
+    "rect.opacity": "<rect width='20' height='20' fill='red' opacity='{v}'/>",
+    "transform.translate": "<rect width='20' height='20' fill='red' transform='translate({v})'/>",
+    "transform.scale": "<rect width='20' height='20' fill='red' transform='scale({v} 2)'/>",
+    "transform.rotate": "<rect width='20' height='20' fill='red' transform='rotate({v})'/>",
+    "transform.matrix": "<rect width='20' height='20' fill='red' transform='matrix(1 0 0 1 {v} 0)'/>",
+    "css.transform": "<rect width='20' height='20' fill='red' style='transform:translate({v}px,2px)'/>",
+    "circle.r": "<circle cx='50' cy='50' r='{v}' fill='red'/>",
+    "ellipse.rx": "<ellipse cx='50' cy='50' rx='{v}' ry='5' fill='red'/>",
+    "line.x2": "<line x1='1' y1='1' x2='{v}' y2='50' stroke='red'/>",
+    "polygon": "<polygon points='1,1 {v},50 20,20' fill='red'/>",
+    "path.line": "<path d='M10 10 L{v} 50 L10 90z' fill='red'/>",
+    "path.arc": "<path d='M10 10 A{v} 5 0 0 1 50 50' fill='red' stroke='blue'/>",
+    "text.x": "<text x='{v}' y='50' font-size='10'>hi</text>",
+    "text.font-size": "<text x='5' y='50' font-size='{v}'>hi</text>",
+    "text.letter-spacing": "<text x='5' y='50' font-size='10' letter-spacing='{v}'>hi</text>",
+    "text.rotate": "<text x='5' y='50' font-size='10' rotate='{v}'>hi</text>",
+    "text.textLength": "<text x='5' y='50' font-size='10' textLength='{v}'>hi</text>",
+    "tspan.y": "<text x='5' y='50' font-size='10'>A<tspan y='{v}'>B</tspan></text>",
+    "tspan.dx": "<text x='5' y='50' font-size='10'>A<tspan dx='{v}'>B</tspan></text>",
+    "gradient.offset": "<defs><linearGradient id='g'><stop offset='{v}' stop-color='red'/><stop offset='1'/></linearGradient></defs><rect width='50' height='50' fill='url(#g)'/>",
+    "gradient.transform": "<defs><linearGradient id='g' gradientTransform='scale({v})'><stop offset='0' stop-color='red'/><stop offset='1'/></linearGradient></defs><rect width='50' height='50' fill='url(#g)'/>",
+    "use.x": "<defs><rect id='r' width='5' height='5'/></defs><use href='#r' x='{v}' y='2'/>",
+    "clip.width": "<defs><clipPath id='c'><rect width='{v}' height='20'/></clipPath></defs><rect width='50' height='50' clip-path='url(#c)'/>",
+    "marker.size": "<defs><marker id='m' markerWidth='{v}' markerHeight='4'><rect width='4' height='4'/></marker></defs><path d='M10 10 L50 50' stroke='red' marker-end='url(#m)'/>",
+    "filter.blur": "<defs><filter id='f'><feGaussianBlur stdDeviation='{v}'/></filter></defs><rect width='50' height='50' filter='url(#f)'/>",
+}
+DEFINED = {ErrorCode.EMPTY_SVG}  # "nothing to draw" is the answer for a shape that is not drawn
+
+
+def convert_to(converter: Converter, tmp_path: Path, svg: str) -> ConversionResult:
+    return converter.convert_text(svg, tmp_path / "out.pptx")
+
+
+def document(body: str, root: str = "viewBox='0 0 100 100'") -> str:
+    return f"<svg xmlns='{NS}' xmlns:xlink='http://www.w3.org/1999/xlink' {root}>{body}</svg>"
+
+
+@pytest.mark.parametrize("token", TOKENS)
+@pytest.mark.parametrize("name", sorted(TEMPLATES))
+def test_a_hostile_number_ends_in_a_defined_result_and_a_valid_package(name: str, token: str, converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document(TEMPLATES[name].format(v=token)))
+    assert result.ok or result.error_code in DEFINED, (result.error_code, result.error_message)
+    if result.ok:
+        assert validate(tmp_path / "out.pptx") == []
+
+
+@pytest.mark.parametrize("token", TOKENS)
+@pytest.mark.parametrize("root", ["width='{v}' height='100'", "width='100' height='{v}'", "width='{v}mm' height='{v}mm'",
+                                  "viewBox='0 0 {v} 100'", "viewBox='{v} {v} {v} {v}'", "viewBox='{v} 0 100 100'"])
+def test_a_hostile_canvas_ends_in_a_defined_result_and_a_valid_package(root: str, token: str, converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document(ONE, root.format(v=token)))
+    assert result.ok or result.error_code in DEFINED, (result.error_code, result.error_message)
+    if result.ok:
+        assert validate(tmp_path / "out.pptx") == []
+
+
+def frames(tmp_path: Path) -> List[Tuple[float, ...]]:
+    return [tuple(round(v, 2) for v in frame_px(s)) for s in shapes(slide_root(tmp_path / "out.pptx"))]
+
+
+def test_the_fuzz_case_a_tspan_y_that_overflows_converts(converter: Converter, tmp_path: Path) -> None:
+    """Fuzz case 114: ``<tspan dy="-3" y="-1e309">`` ended in ``cannot convert float NaN to integer``."""
+    result = convert_to(converter, tmp_path, document("<text x='5' y='50' font-size='14'>B<tspan dy='3' font-size='9'>1</tspan><tspan dy='-3' y='-1e309'>A</tspan></text>"))
+    assert result.ok and ConversionWarning.INVALID_GEOMETRY in result.warnings and result.stats["numbers_invalid"] == 1
+
+
+@pytest.mark.parametrize("transform", ["translate(1e309)", "scale(1e309)", "rotate(1e309)", "translate(NaN 5)", "matrix(1 0 0 1 inf 0)"])
+def test_an_invalid_transform_is_ignored_as_a_browser_does(transform: str, converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document(f"<rect x='10' y='10' width='20' height='20' transform='{transform}'/>"))
+    assert result.ok and frames(tmp_path) == [(10.0, 10.0, 20.0, 20.0)] and ConversionWarning.INVALID_GEOMETRY in result.warnings
+
+
+def test_a_size_that_is_not_a_number_means_the_shape_is_not_drawn(converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document(ONE + "<rect width='NaN' height='5'/><circle r='NaN' cx='5' cy='5'/>"))
+    assert result.ok and frames(tmp_path) == [(10.0, 10.0, 20.0, 20.0)] and ConversionWarning.INVALID_GEOMETRY in result.warnings
+
+
+def test_a_length_that_overflows_is_enormous_not_invalid(converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document("<rect x='20' y='30' width='1e309' height='20' fill='red'/><circle cx='1e309' cy='5' r='3'/>"))
+    assert result.ok and result.stats["numbers_clamped"] == 2
+    (x, y, w, h), = frames(tmp_path)[:1]
+    assert (x, y, h) == (20.0, 30.0, 20.0) and w > 1e6  # covers the slide to its right, as in Chromium
+    assert validate(tmp_path / "out.pptx") == []
+
+
+def test_a_path_is_drawn_up_to_the_overflowing_number(converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document("<path d='M10 10 L50 10 L1e309 90' stroke='red' fill='none'/>"))
+    assert result.ok and frames(tmp_path) == [(10.0, 10.0, 40.0, 0.0)]
+
+
+@pytest.mark.parametrize("root,code", [("width='0' height='50' viewBox='0 0 100 50'", ErrorCode.EMPTY_SVG),
+                                       ("width='50' height='0'", ErrorCode.EMPTY_SVG), ("viewBox='0 0 0 100'", ErrorCode.EMPTY_SVG)])
+def test_a_canvas_with_no_area_draws_nothing(root: str, code: ErrorCode, converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document(ONE, root))
+    assert not result.ok and result.error_code is code and ("zero" in result.error_message or "no area" in result.error_message)
+
+
+@pytest.mark.parametrize("root", ["width='-5' height='100' viewBox='0 0 100 100'", "viewBox='0 0 -100 100' width='100' height='100'",
+                                  "viewBox='0 0 100' width='100' height='100'", "viewBox='a b c d' width='100' height='100'"])
+def test_an_invalid_canvas_is_ignored(root: str, converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document(ONE, root))
+    assert result.ok and ConversionWarning.INVALID_GEOMETRY in result.warnings and validate(tmp_path / "out.pptx") == []
+
+
+def test_a_canvas_larger_than_any_slide_is_shrunk_with_its_content(converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document("<rect x='1000' y='500' width='2000' height='1000' fill='red'/>", "width='20000' height='10000'"))
+    assert result.ok and result.stats["canvas_scaled"] is True and validate(tmp_path / "out.pptx") == []
+    with zipfile.ZipFile(tmp_path / "out.pptx") as package:
+        size = etree.fromstring(package.read("ppt/presentation.xml")).find(f"{{{P[1:-1]}}}sldSz")
+    assert (int(size.get("cx")), int(size.get("cy"))) == (51206400, 25603200)
+    (x, y, w, h), = frames(tmp_path)
+    assert (x, y, w, h) == pytest.approx((268.8, 134.4, 537.6, 268.8), abs=0.1)  # 5376 / 20000 of the user units
+
+
+def test_values_outside_the_schema_ranges_are_clamped_in_the_package() -> None:
+    xml = (f'<p:sld xmlns:p="{P[1:-1]}" xmlns:a="{A[1:-1]}"><a:off x="99999999999999999999" y="-99999999999999999999"/>'
+           '<a:ext cx="-5" cy="99999999999999999999"/><a:ln w="999999999"/><a:rPr sz="5" spc="1e9x"/></p:sld>').encode()
+    fixed, count = clamp_numbers(xml)
+    root = etree.fromstring(fixed)
+    assert count == 6 and root.find(f"{A}off").attrib == {"x": "27273042316900", "y": "-27273042329600"}
+    assert root.find(f"{A}ext").attrib == {"cx": "0", "cy": "27273042316900"} and root.find(f"{A}ln").get("w") == "20116800"
+    assert root.find(f"{A}rPr").get("sz") == "100" and clamp_numbers(fixed) == (fixed, 0)
+
+
+@pytest.mark.parametrize("style", ["0", "width", ";;:", "x:1e309;;bad", "fill:red;0;stroke-width:1e309"])
+def test_a_malformed_style_attribute_does_not_fail_the_conversion(style: str, converter: Converter, tmp_path: Path) -> None:
+    """Fuzz cases 92, 128, ...: ``style="0"`` made the number sanitiser try to write back a tinycss2 parse error."""
+    result = convert_to(converter, tmp_path, document(f"<rect width='20' height='20' style='{style}'/>"))
+    assert result.ok
