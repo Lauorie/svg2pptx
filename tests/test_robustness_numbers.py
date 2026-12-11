@@ -141,6 +141,66 @@ def test_a_canvas_larger_than_any_slide_is_shrunk_with_its_content(converter: Co
     assert (x, y, w, h) == pytest.approx((268.8, 134.4, 537.6, 268.8), abs=0.1)  # 5376 / 20000 of the user units
 
 
+def slide_size(path: Path) -> Tuple[int, int]:
+    with zipfile.ZipFile(path) as package:
+        size = etree.fromstring(package.read("ppt/presentation.xml")).find(f"{{{P[1:-1]}}}sldSz")
+    return int(size.get("cx")), int(size.get("cy"))
+
+
+@pytest.mark.parametrize("root, slide, frame", [
+    # R8: svg2ooxml takes a missing width or height from the viewBox, else 800 x 600 - and so must the decision to shrink
+    ("width='20000' viewBox='0 0 20000 10000'", (51206400, 25603200), (268.8, 134.4, 537.6, 268.8)),
+    ("height='10000' viewBox='0 0 20000 10000'", (51206400, 25603200), (268.8, 134.4, 537.6, 268.8)),
+    ("viewBox='0 0 20000 10000'", (51206400, 25603200), (268.8, 134.4, 537.6, 268.8)),
+    ("width='20000' height='10000' viewBox='0 0 20000 10000'", (51206400, 25603200), (268.8, 134.4, 537.6, 268.8)),
+    ("width='20000'", (51206400, 1536192), (268.8, 134.4, 537.6, 268.8)),          # height: svg2ooxml's 600
+    ("height='20000'", (2048256, 51206400), (268.8, 134.4, 537.6, 268.8)),         # width: svg2ooxml's 800
+    ("width='10752' viewBox='0 0 100 50'", (51206400, 914400), None),             # the height is the viewBox's 50, as svg2ooxml has it: 25 px, raised to the one inch a slide needs
+])
+def test_a_large_canvas_is_shrunk_whichever_of_width_and_height_is_given(root: str, slide: Tuple[int, int], frame: Optional[Tuple[float, ...]],
+                                                                         converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document("<rect x='1000' y='500' width='2000' height='1000' fill='red'/>", root))
+    assert result.ok and result.stats["canvas_scaled"] is True and validate(tmp_path / "out.pptx") == []
+    assert slide_size(tmp_path / "out.pptx") == pytest.approx(slide, abs=2)
+    if frame is not None:
+        assert frames(tmp_path)[0] == pytest.approx(frame, abs=0.1)
+
+
+@pytest.mark.parametrize("root", ["width='4000' viewBox='0 0 4000 3000'", "height='3000'", "width='5376'", "viewBox='0 0 5000 100'"])
+def test_a_canvas_that_fits_a_slide_is_left_alone(root: str, converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document(ONE, root))
+    assert result.ok and result.stats["canvas_scaled"] is False
+
+
+@pytest.mark.parametrize("box", ["0 0 1e-320 1e-320", "0 0 1e-39 50", "0 0 50 1e-45", "0 0 0 0"])
+def test_a_nested_viewport_without_area_draws_nothing_and_harms_nothing(box: str, converter: Converter, tmp_path: Path) -> None:
+    """R7: ``<svg viewBox="0 0 1e-320 1e-320">`` inside the document scaled its content by infinity (NaN in the package)."""
+    inner = "<rect x='0' y='0' width='5' height='5' fill='blue'/>"
+    for body in (f"<svg x='10' y='10' width='50' height='50' viewBox='{box}'>{inner}</svg>",
+                 f"<defs><symbol id='s' viewBox='{box}'>{inner}</symbol></defs><use href='#s' width='50' height='50'/>",
+                 f"<defs><pattern id='p' width='10' height='10' patternUnits='userSpaceOnUse' viewBox='{box}'>{inner}</pattern></defs>"
+                 "<rect x='50' y='50' width='30' height='30' fill='url(#p)'/>",
+                 f"<defs><marker id='m' markerWidth='4' markerHeight='4' viewBox='{box}'>{inner}</marker></defs>"
+                 "<path d='M50 50 L80 80' stroke='black' marker-end='url(#m)'/>"):
+        result = convert_to(converter, tmp_path, document(ONE + body))
+        assert result.ok, (body, result.error_code, result.error_message)
+        assert validate(tmp_path / "out.pptx") == []
+        assert frames(tmp_path)[0] == (10.0, 10.0, 20.0, 20.0)
+        assert "NaN" not in zipfile.ZipFile(tmp_path / "out.pptx").read("ppt/slides/slide1.xml").decode().lower().replace("name", "")
+
+
+@pytest.mark.parametrize("box", ["0 0 1e-320 1e-320", "0 0 1e-39 50"])
+def test_a_root_viewport_below_single_precision_has_no_area(box: str, converter: Converter, tmp_path: Path) -> None:
+    result = convert_to(converter, tmp_path, document(ONE, f"viewBox='{box}'"))
+    assert not result.ok and result.error_code is ErrorCode.EMPTY_SVG
+
+
+def test_a_small_but_real_nested_viewport_is_drawn(converter: Converter, tmp_path: Path) -> None:
+    body = "<svg x='10' y='10' width='50' height='50' viewBox='0 0 1e-3 1e-3'><rect width='5e-4' height='5e-4' fill='blue'/></svg>"
+    result = convert_to(converter, tmp_path, document(body))
+    assert result.ok and frames(tmp_path) == [(10.0, 10.0, 25.0, 25.0)]
+
+
 def test_values_outside_the_schema_ranges_are_clamped_in_the_package() -> None:
     xml = (f'<p:sld xmlns:p="{P[1:-1]}" xmlns:a="{A[1:-1]}"><a:off x="99999999999999999999" y="-99999999999999999999"/>'
            '<a:ext cx="-5" cy="99999999999999999999"/><a:ln w="999999999"/><a:rPr sz="5" spc="1e9x"/></p:sld>').encode()

@@ -60,8 +60,6 @@ def warnings_of(stats: PrepareStats) -> List[ConversionWarning]:
         found.append(ConversionWarning.UNREADABLE_BITMAPS)
     if stats.paths_truncated or stats.shapes_invalid or stats.transforms_ignored or stats.numbers_invalid:
         found.append(ConversionWarning.INVALID_GEOMETRY)
-    if stats.external_dropped:
-        found.append(ConversionWarning.EXTERNAL_FONTS_DROPPED)
     if stats.unsupported:
         found.append(ConversionWarning.UNSUPPORTED_FEATURE)
     return found

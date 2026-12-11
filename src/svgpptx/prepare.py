@@ -15,7 +15,7 @@ from lxml import etree
 
 from .bitmaps import BitmapConfig, BitmapStats, rewrite_bitmaps
 from .css import inline_css, normalise_font_weights
-from .canvas import normalise_canvas
+from .canvas import disable_empty_viewports, normalise_canvas
 from .complexity import check_drawn, check_references
 from .complexity import check_structure as check_complexity
 from .css_geometry import apply_css_geometry
@@ -111,6 +111,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     if unsupported:
         logger.warning("unsupported SVG features: %s", ", ".join(unsupported))
     sanitised = sanitise_numbers(root)  # after the CSS: style declarations are attributes now; before everything that reads numbers
+    viewports = disable_empty_viewports(root)  # before anything divides by a viewBox
     check_references(root, limits)  # after the CSS (a clip-path may come from a style sheet) and the caps on filter numbers
     uses = inline_text_uses(root, limits)  # before anything reads a text: a text drawn through <use> is an ordinary text from here on
     uses += bend_text_paths(root) + straighten_text_paths(root)  # a text on a path is a rotated text from here on
@@ -145,12 +146,12 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     check_limits(root, limits)
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
             or baselines.rewritten or shapes.removed or transforms.changed or elliptical or external.total or collapsed or encoded.texts_marked
-            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or chunked):
+            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or viewports or chunked):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
                                                    unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0
     text = etree.tostring(root, encoding="unicode")
     return text, PrepareStats(bitmaps, styled, markers, split, rotated, scripts, before, len(text.encode("utf-8")), recovered,
-                              unsupported, shapes.removed, shapes.truncated, shapes.rewritten + geometry,
+                              unsupported, shapes.removed + viewports, shapes.truncated, shapes.rewritten + geometry,
                               rects_as_paths=elliptical, transforms_rewritten=transforms.changed,
                               transforms_ignored=transforms.ignored, shapes_invalid=shapes.invalid,
                               unsupported_check_errors=check_errors, external_dropped=external.total, groups_collapsed=collapsed,

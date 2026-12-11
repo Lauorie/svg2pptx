@@ -9,8 +9,10 @@ do so, before the converter sees the document:
 * ``@font-face`` sources are cut down to embedded ``data:`` URIs; a rule left without a source goes;
 * SVG ``<font-face-uri>`` elements that do not point at a ``data:`` URI go.
 
-A font that was cut falls back to another one, so it is counted and reported to the caller. The
-cache directory svg2ooxml insists on creating for embedded fonts is redirected to a temporary one.
+What was cut is counted (the ``external_fonts_dropped`` statistic) but is no warning: svg2ooxml never
+used such a font either way - it only tried to fetch it - so the output is the same, and the 25
+official development files all import Google Fonts. The cache directory svg2ooxml insists on creating
+for embedded fonts is redirected to a temporary one.
 """
 from __future__ import annotations
 

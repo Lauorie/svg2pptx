@@ -55,11 +55,19 @@ def test_svg_font_face_uri_must_be_embedded() -> None:
     assert len(root.findall(f".//{{http://www.w3.org/2000/svg}}font-face-uri")) == 1
 
 
-def test_the_warning_reaches_the_caller(tmp_path: Path) -> None:
+def test_a_dropped_web_font_is_a_statistic_and_not_a_warning(tmp_path: Path) -> None:
     svg = (f'<svg {NS} viewBox="0 0 100 60"><style>@font-face{{font-family:P;src:url(https://fonts.example.invalid/p.ttf)}}'
            'text{font-family:P}</style><text x="5" y="30">hi</text></svg>')
     result = Converter().convert_text(svg, tmp_path / "a.pptx")
-    assert result.ok and ConversionWarning.EXTERNAL_FONTS_DROPPED in result.warnings and result.stats["external_fonts_dropped"] == 1
+    assert result.ok and result.stats["external_fonts_dropped"] == 1
+    assert result.warnings == () and "external_fonts_dropped" not in {warning.value for warning in ConversionWarning}
+
+
+def test_an_imported_style_sheet_is_counted_and_gives_no_warning(tmp_path: Path) -> None:
+    svg = (f'<svg {NS} viewBox="0 0 100 60"><style>@import url("https://fonts.googleapis.com/css2?family=Open+Sans");'
+           'text{font-family:"Open Sans"}</style><text x="5" y="30">hi</text></svg>')
+    result = Converter().convert_text(svg, tmp_path / "a.pptx")
+    assert result.ok and result.stats["external_fonts_dropped"] == 1 and result.warnings == ()
 
 
 @pytest.mark.skipif(not FONT.exists(), reason="no sample font installed")
@@ -72,7 +80,7 @@ def test_an_embedded_font_is_still_embedded_and_leaves_no_cache(tmp_path: Path, 
     svg = (f'<svg {NS} viewBox="0 0 100 60"><style>@font-face{{font-family:P;src:url(data:font/ttf;base64,{data}) format("truetype")}}'
            'text{font-family:P}</style><text x="5" y="30">hi</text></svg>')
     result = Converter().convert_text(svg, tmp_path / "a.pptx")
-    assert result.ok and ConversionWarning.EXTERNAL_FONTS_DROPPED not in result.warnings
+    assert result.ok and result.stats["external_fonts_dropped"] == 0 and result.warnings == ()
     with zipfile.ZipFile(tmp_path / "a.pptx") as package:
         assert any(name.startswith("ppt/fonts/") for name in package.namelist())
     assert list(home.iterdir()) == []
