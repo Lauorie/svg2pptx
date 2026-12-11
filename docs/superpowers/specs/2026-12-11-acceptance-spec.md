@@ -36,3 +36,5 @@
 2026-12-11 用户决定（二）：坏位图统一丢弃并告警；新增边缘召回率门槛 `[ssim] edge_recall_min = 0.90`（阈值摘要变为 f7ef86c5fd7f，见 `acceptance/threshold_changes.md`）。
 
 2026-12-11 用户决定（三）：开发集只取官方 nanobanana 3 生成的 SVG（`banana3_official_9`、`banana3_official`、`banana3_official_images/svg-official`，共 25 张，`corpora/dev/`）。非官方渠道生成的 25 张（`banana3_images`、`banana3_svg`、`banana3_ms`）可能本身是坏的，不计入成绩，移到 `corpora/dev_unofficial/`，只用来检查"坏输入不崩溃、结构校验通过、有告警"。
+
+2026-12-11 用户决定（四）：Windows 机器和 PowerPoint 样本文件先不提供。我这边准备好之后，用户给留出集进行考试，并由用户本人对产物做人工检验。因此真 PowerPoint / WPS 的门槛（修复提示、SSIM、文本框 IoU、样本对照）在报告里继续列为"未验证"，并注明"由用户人工检验代替，未做自动化证实"；不得写成已验证。
