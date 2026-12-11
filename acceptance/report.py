@@ -74,7 +74,7 @@ def _image_rows(rows: Sequence[ImageRow], out: Path) -> str:
         bad = (not row.converted) or row.xsd or row.opc or row.sdk or (row.text_recall is not None and row.text_recall < 1.0) or (row.extra_pictures or 0) > 0
         figures = "".join(
             f'<figure><a href="{html.escape(folder)}/{html.escape(row.name)}.png"><img src="{data}" alt=""></a><figcaption>{caption}</figcaption></figure>'
-            for folder, caption in (("reference", "Chromium 渲染 SVG（参考）"), ("libreoffice", "LibreOffice 渲染 PPTX"), ("heatmaps", "差异热图（蓝框 = 最差分块）"))
+            for folder, caption in (("original", "原始 PNG"), ("reference", "Chromium 渲染 SVG（参考）"), ("libreoffice", "LibreOffice 渲染 PPTX"), ("heatmaps", "差异热图（蓝框 = 最差分块）"))
             if (data := _thumbnail(out / folder / f"{row.name}.png")))
         notes: List[str] = []
         if row.error:
@@ -107,10 +107,14 @@ def _image_rows(rows: Sequence[ImageRow], out: Path) -> str:
             f'<td class="num">{"—" if row.extra_pictures is None else row.extra_pictures}</td>'
             f'<td class="num">{_number(row.lo_ssim)}</td><td class="num">{_number(row.lo_tile_min)}</td>'
             f'<td class="num">{_number(row.lo_edge_recall)}</td><td class="num">{_number(median, 2)}</td>'
+            f'<td class="num">{_number(row.upstream_edge_recall, 2)}</td><td class="num">{_number(row.e2e_lo_edge_recall, 2)}</td>'
             f'<td class="num">{row.seconds:.1f}</td></tr>')
     head = ("<tr><th>图（点开看对照图）</th><th>XSD/OPC/SDK 错误</th><th>文字召回率</th><th>原生形状</th><th>图片 PPTX / SVG</th>"
-            "<th>多出图片</th><th>SSIM†</th><th>最差分块†</th><th>边缘召回†</th><th>文本框 IoU‡</th><th>耗时 s</th></tr>")
-    return f"<table>{head}{''.join(parts)}</table><p class='meta'>† 只在 LibreOffice 里看过。‡ 按 XML 外框算，未经任何 Office 渲染器。</p>"
+            "<th>多出图片</th><th>SSIM†</th><th>最差分块†</th><th>边缘召回†</th><th>文本框 IoU‡</th>"
+            "<th>上游边缘召回§</th><th>端到端边缘召回†§</th><th>耗时 s</th></tr>")
+    notes = ("† 只在 LibreOffice 里看过。‡ 按 XML 外框算，未经任何 Office 渲染器。"
+             "§ 以原始 PNG 为参考：上游 = Chromium 渲染的 SVG，端到端 = 渲染的 PPTX。")
+    return f"<table>{head}{''.join(parts)}</table><p class='meta'>{notes}</p>"
 
 
 def write_report(out: Path, rows: Sequence[ImageRow], checks: Sequence[Check], result: Verdict, meta: Dict[str, Any]) -> Path:

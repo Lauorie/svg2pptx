@@ -52,6 +52,12 @@ def external_checks(rows: Sequence[ImageRow], t: Thresholds) -> List[Check]:
     else:
         checks.append(Check("text_recall", "文字召回率（逐图）", f"每张 ≥ {t.text.recall_min:.0%}", None, None, "unverified", NOT_RUN))
         checks.append(Check("raster", "栅格化不增加（逐图）", f"多出的图片 ≤ {t.raster.extra_pictures_max}", None, None, "unverified", NOT_RUN))
+    upstream = sorted((row.upstream_edge_recall, row.name) for row in rows if row.upstream_edge_recall is not None)
+    if upstream:
+        worst = "、".join(f"{name} {value:.2f}" for value, name in upstream[:10])
+        checks.append(Check("upstream", "上游 PNG→SVG 保真度（原始 PNG 对比 Chromium 渲染的 SVG，只报告）", None,
+                            f"边缘召回率最低 {upstream[0][0]:.2f}，中位数 {upstream[len(upstream) // 2][0]:.2f}（{len(upstream)} 张）",
+                            None, "external", "不是本工具能修的部分；最差 10 张：" + worst))
     return checks
 
 
@@ -71,6 +77,11 @@ def libreoffice_checks(rows: Sequence[ImageRow], t: Thresholds) -> List[Check]:
         Check("lo_edge_recall", "边缘召回率最低值", None, f"{min(recalls):.3f}（门槛 {t.ssim.edge_recall_min}，仅供参照）", None, "libreoffice",
               "参考图的边缘在渲染图附近也存在的比例；用来发现线条图局部丢失"),
     ]
+    whole = sorted((row.e2e_lo_edge_recall, row.name) for row in rows if row.e2e_lo_edge_recall is not None)
+    if whole:
+        checks.append(Check("lo_end_to_end", "端到端（原始 PNG 对比 LibreOffice 渲染的 PPTX，只报告）", None,
+                            f"边缘召回率最低 {whole[0][0]:.2f}，中位数 {whole[len(whole) // 2][0]:.2f}", None, "libreoffice",
+                            "最差 10 张：" + "、".join(f"{name} {value:.2f}" for value, name in whole[:10])))
     if ious:
         checks.append(Check("frame_iou", "文本框位置 IoU（按 XML 里的外框，不是文字墨迹）", None,
                             f"中位数 {percentile(ious, 50):.2f}，5 分位 {percentile(ious, 5):.2f}（仅供参照）", None, "libreoffice",
@@ -89,7 +100,7 @@ def unverified_checks(t: Thresholds, windows_results: Optional[str]) -> List[Che
               None, None, "unverified", need_windows),
         Check("text_box_iou", "文本框位置 IoU（PowerPoint 文字墨迹范围）",
               f"中位数 ≥ {t.text_box.iou_median_min}，5 分位 ≥ {t.text_box.iou_p5_min}", None, None, "unverified", need_windows),
-        Check("end_to_end", "原始 PNG 端到端对比", None, None, None, "unverified", "尚未接入（只报告，不设门槛）"),
+        Check("end_to_end", "端到端（原始 PNG 对比 PowerPoint / WPS 导出图，只报告）", None, None, None, "unverified", need_windows),
         Check("samples", "DrawingML 写法对照 PowerPoint 样本文件", "逐项一致", None, None, "unverified", "等样本文件"),
         Check("features", "特性表每格有测试", f"≥ {t.tests.feature_cells_with_test_min:.0%}", None, None, "unverified", "特性表仍有待填的行"),
         Check("fix_ledger", "每项修复关掉后有测试变红", f"≥ {t.tests.fix_ledger_caught_min:.0%}", None, None, "unverified", NOT_RUN),

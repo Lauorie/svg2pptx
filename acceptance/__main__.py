@@ -35,7 +35,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m acceptance", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="run every check over a corpus and write the report")
-    run.add_argument("--corpus", type=Path, required=True, help="directory holding svg/*.svg")
+    run.add_argument("--corpus", type=Path, required=True, help="directory holding svg/*.svg and, optionally, png/<same name>.png originals")
     run.add_argument("--out", type=Path, help="report directory (default reports/<corpus>_<timestamp>)")
     run.add_argument("--win-results", type=Path, help="results brought back from the Windows machine")
     args = parser.parse_args(argv)
@@ -50,7 +50,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     thresholds = load_thresholds(thresholds_path)
     out = args.out or ROOT / "reports" / f"{args.corpus.name}_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
-    rows = run_corpus(svgs, out, thresholds)
+    originals = args.corpus / "png"
+    rows = run_corpus(svgs, out, thresholds, originals if originals.is_dir() else None)
     checks = [*gates.external_checks(rows, thresholds), *gates.libreoffice_checks(rows, thresholds),
               *gates.unverified_checks(thresholds, str(args.win_results) if args.win_results else None)]
     result = verdict(checks, thresholds)

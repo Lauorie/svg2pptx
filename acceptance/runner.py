@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import shutil
 import statistics
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -49,6 +50,10 @@ class ImageRow:
     lo_tile_min: Optional[float] = None
     lo_edge_recall: Optional[float] = None
     lo_edge_precision: Optional[float] = None
+    upstream_ssim: Optional[float] = None         # original PNG vs Chromium rendering of the SVG: the PNG→SVG stage
+    upstream_edge_recall: Optional[float] = None
+    e2e_lo_ssim: Optional[float] = None           # original PNG vs LibreOffice rendering of the PPTX
+    e2e_lo_edge_recall: Optional[float] = None
 
     @property
     def extra_pictures(self) -> Optional[int]:
@@ -97,7 +102,8 @@ def _validate(rows: Dict[str, ImageRow], out: Path) -> None:
         logger.error("Open XML SDK validation not run: %s", error)
 
 
-def _measure(svgs: Sequence[Path], rows: Dict[str, ImageRow], out: Path, thresholds: Thresholds) -> None:
+def _measure(svgs: Sequence[Path], rows: Dict[str, ImageRow], out: Path, thresholds: Thresholds,
+             originals: Optional[Path]) -> None:
     for folder in ("reference", "libreoffice", "heatmaps"):
         (out / folder).mkdir(parents=True, exist_ok=True)
     rendered = libreoffice.render_all([out / "pptx" / f"{row.name}.pptx" for row in rows.values() if row.converted],
@@ -114,6 +120,12 @@ def _measure(svgs: Sequence[Path], rows: Dict[str, ImageRow], out: Path, thresho
                 continue
             row.svg_parsed_as_xml, row.svg_images, row.svg_text_count = facts.parsed_as_xml, facts.images_rendered, len(facts.texts)
             row.svg_images_broken = facts.images_broken
+            original = originals / f"{svg.stem}.png" if originals is not None else None
+            if original is not None and original.is_file():
+                (out / "original").mkdir(exist_ok=True)
+                shutil.copyfile(original, out / "original" / f"{svg.stem}.png")
+                upstream = ssim_report(original, reference, thresholds)
+                row.upstream_ssim, row.upstream_edge_recall = upstream.score, upstream.edge_recall
             if not row.converted:
                 continue
             package = out / "pptx" / f"{svg.stem}.pptx"
@@ -127,15 +139,21 @@ def _measure(svgs: Sequence[Path], rows: Dict[str, ImageRow], out: Path, thresho
                 report = ssim_report(reference, picture, thresholds, out / "heatmaps" / f"{svg.stem}.png")
                 row.lo_ssim, row.lo_tile_min = report.score, report.tile_min
                 row.lo_edge_recall, row.lo_edge_precision = report.edge_recall, report.edge_precision
+                if original is not None and original.is_file():
+                    whole = ssim_report(original, picture, thresholds)
+                    row.e2e_lo_ssim, row.e2e_lo_edge_recall = whole.score, whole.edge_recall
             logger.info("measured %s recall=%s ssim(LO)=%s", svg.stem, row.text_recall, row.lo_ssim)
 
 
-def run_corpus(svgs: Sequence[Path], out: Path, thresholds: Thresholds) -> List[ImageRow]:
-    """Convert, validate, render and measure every SVG; artefacts go under ``out``."""
+def run_corpus(svgs: Sequence[Path], out: Path, thresholds: Thresholds, originals: Optional[Path] = None) -> List[ImageRow]:
+    """Convert, validate, render and measure every SVG; artefacts go under ``out``.
+
+    ``originals`` is a directory of ``<name>.png`` pictures the SVGs were made from, for the end-to-end figures.
+    """
     (out / "pptx").mkdir(parents=True, exist_ok=True)
     rows = _convert(svgs, out)
     _validate(rows, out)
-    _measure(svgs, rows, out, thresholds)
+    _measure(svgs, rows, out, thresholds, originals)
     return [rows[svg.stem] for svg in svgs]
 
 

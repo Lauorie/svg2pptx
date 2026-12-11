@@ -135,3 +135,13 @@ def test_percentile_interpolates() -> None:
 
 def test_thresholds_type_is_what_gates_take() -> None:
     assert isinstance(THRESHOLDS, Thresholds)
+
+
+def test_original_png_figures_are_reported_without_a_gate_and_in_the_right_column() -> None:
+    row = dataclasses.replace(clean_row(), upstream_edge_recall=0.4, e2e_lo_edge_recall=0.3)
+    upstream = by_id(gates.external_checks([row], THRESHOLDS))["upstream"]
+    whole = by_id(gates.libreoffice_checks([row], THRESHOLDS))["lo_end_to_end"]
+    assert (upstream.gate, upstream.passed, upstream.evidence) == (None, None, "external") and "0.40" in upstream.value
+    assert (whole.gate, whole.passed, whole.evidence) == (None, None, "libreoffice") and "0.30" in whole.value
+    assert verdict(gates.external_checks([row], THRESHOLDS), THRESHOLDS) == "PASS"   # a poor upstream SVG is not this tool's failure
+    assert "upstream" not in by_id(gates.external_checks([clean_row()], THRESHOLDS))
