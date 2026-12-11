@@ -105,8 +105,6 @@ LEGACY_TOO_WEAK: Mapping[str, tuple[str, str]] = MappingProxyType({
         ("css.combinator-child", "unit test of the rewrite step; no DrawingML"),
     "tests/test_units.py::test_css_rules_it_cannot_apply_stay_in_the_sheet":
         ("css.selector-pseudo-class", "unit test of the rewrite step; no DrawingML, and no warning for the unapplied rules"),
-    "tests/test_units.py::test_transform_list_applies_right_to_left":
-        ("transform.list", "unit test of the matrix parser; no DrawingML"),
     "tests/test_units.py::test_well_formed_svg_is_not_flagged_as_recovered":
         ("parsing.broken-attributes", "unit test of the parser; no DrawingML"),
     "tests/test_units.py::test_lenient_parse_keeps_element_and_attribute_case":

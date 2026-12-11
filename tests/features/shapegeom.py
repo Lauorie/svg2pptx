@@ -229,6 +229,6 @@ def bezier(controls: Sequence[Point], steps: int = 400) -> Ring:
         t = i / steps
         level = [tuple(p) for p in controls]
         while len(level) > 1:
-            level = [((1 - t) * a[0] + t * b[0], (1 - t) * a[1] + t * b[1]) for a, b in zip(level, level[1:])]
+            level = [((1 - t) * a[0] + t * b[0], (1 - t) * a[1] + t * b[1]) for a, b in zip(level, level[1:], strict=False)]
         out.append(level[0])
     return out

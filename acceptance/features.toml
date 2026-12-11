@@ -368,65 +368,110 @@ note = "Defect: a bad number or unknown command letter drops the whole path inst
 [[feature]]
 id = "transform.translate"
 group = "transform"
-status = "pending"
-tests = []
-note = "translate(tx [ty])."
+status = "supported"
+tests = [
+  "tests/features/test_transform.py::test_translate_moves_a_rect_and_keeps_it_a_preset_rect",
+  "tests/features/test_transform.py::test_translate_keeps_a_circle_a_preset_ellipse",
+  "tests/features/test_transform.py::test_translate_moves_every_vertex_of_a_polygon_and_a_line",
+]
+note = "translate(tx [ty]) (ty defaults to 0, comma/space/padded forms, exponents): the frame moves by exactly (tx, ty) and a rect stays prst=rect, a circle prst=ellipse; polygon vertices and line ends move by (tx, ty)."
 
 [[feature]]
 id = "transform.scale"
 group = "transform"
-status = "pending"
-tests = []
-note = "scale(s) and scale(sx sy), incl. negative factors (mirroring)."
+status = "approximate"
+tests = [
+  "tests/features/test_transform.py::test_positive_scale_of_a_rect_scales_position_and_size_about_the_origin",
+  "tests/features/test_transform.py::test_negative_scale_mirrors_the_outline",
+  "tests/features/test_transform.py::test_scale_multiplies_the_stroke_width",
+  "tests/features/test_transform.py::test_non_uniform_scale_stroke_is_one_averaged_width",
+  "tests/features/test_transform.py::test_scale_of_a_circle_keeps_a_preset_ellipse_when_uniform",
+  "tests/features/test_transform.py::test_non_uniform_scale_of_a_circle_is_a_bezier_ellipse_within_bound",
+  "tests/features/test_transform.py::test_uniform_scale_of_a_rounded_rect_stays_a_round_rect",
+]
+note = "scale(s)/scale(sx sy), also negative: a positive scale of a rect is a prst=rect on the scaled frame, mirroring is baked into the vertices (no flipH/flipV). Differences: a non-uniform scale of a circle or an ellipse becomes four cubic Béziers (outline within 0.02 px); the stroke width scales by s, but under a non-uniform scale it becomes the geometric mean sqrt(sx*sy) of the two widths. Known defect outside the note: a rounded rect under non-uniform scale keeps circular corners (tests/defects/test_transform_pending.py)."
 
 [[feature]]
 id = "transform.rotate"
 group = "transform"
-status = "pending"
-tests = []
-note = "rotate(a) and rotate(a cx cy) on shapes and groups."
+status = "approximate"
+tests = [
+  "tests/features/test_transform.py::test_rotate_of_a_rect_puts_every_corner_where_the_rotation_does",
+  "tests/features/test_transform.py::test_rotate_of_a_rect_is_baked_into_a_custom_path_without_rot",
+  "tests/features/test_transform.py::test_rotate_about_a_point_keeps_that_point_fixed",
+  "tests/features/test_transform.py::test_rotate_of_a_circle_stays_a_preset_ellipse",
+  "tests/features/test_transform.py::test_rotate_of_an_ellipse_is_a_bezier_ellipse_within_bound",
+  "tests/features/test_transform.py::test_rotate_of_a_rounded_rect_keeps_its_corners_within_bound",
+  "tests/features/test_transform.py::test_rotate_of_a_line_and_a_polygon",
+  "tests/features/test_transform.py::test_rotate_keeps_the_stroke_width",
+]
+note = "rotate(a) and rotate(a cx cy) on shapes and groups: a rotated rect/polygon/line is baked into a custom path whose vertices equal the rotation of the SVG vertices (0.01 px); no a:xfrm rot is written. A rotated circle stays prst=ellipse; a rotated ellipse or rounded rect becomes Béziers within 0.02-0.03 px. Stroke width kept."
 
 [[feature]]
 id = "transform.skewX"
 group = "transform"
-status = "pending"
-tests = []
-note = "skewX(a)."
+status = "approximate"
+tests = [
+  "tests/features/test_transform.py::test_skew_x_shifts_x_by_y_times_tan_of_the_angle",
+  "tests/features/test_transform.py::test_skewed_ellipse_is_a_bezier_ellipse_within_bound",
+  "tests/features/test_transform.py::test_skew_of_a_triangle_is_exact_not_refitted",
+]
+note = "skewX(a): x' = x + y*tan(a) baked into a custom path (exact vertices to 0.01 px for rects and polygons, straight edges kept; no skew attribute exists in DrawingML); an ellipse becomes four Béziers within 0.02 px."
 
 [[feature]]
 id = "transform.skewY"
 group = "transform"
-status = "pending"
-tests = []
-note = "skewY(a)."
+status = "approximate"
+tests = [
+  "tests/features/test_transform.py::test_skew_y_shifts_y_by_x_times_tan_of_the_angle",
+  "tests/features/test_transform.py::test_skewed_ellipse_is_a_bezier_ellipse_within_bound",
+  "tests/features/test_transform.py::test_skew_of_a_triangle_is_exact_not_refitted",
+]
+note = "skewY(a): y' = y + x*tan(a) baked into a custom path (exact vertices to 0.01 px for rects and polygons); an ellipse becomes four Béziers within 0.02 px."
 
 [[feature]]
 id = "transform.matrix"
 group = "transform"
-status = "pending"
-tests = []
-note = "matrix(a b c d e f)."
+status = "approximate"
+tests = [
+  "tests/features/test_transform_compose.py::test_matrix_maps_every_corner_of_a_rect_and_a_triangle",
+  "tests/features/test_transform_compose.py::test_matrix_separators",
+  "tests/features/test_transform_compose.py::test_matrix_translation_and_scale_keep_the_preset_rect",
+  "tests/features/test_transform_compose.py::test_matrix_of_an_ellipse_is_a_bezier_ellipse_within_bound",
+  "tests/features/test_transform_compose.py::test_singular_matrix_collapses_the_shape_to_no_area",
+]
+note = "matrix(a b c d e f), all separators: every vertex of a rect and a triangle lands at the matrix image (0.01 px); a matrix with only scale and translation keeps a prst=rect, anything else is baked into a custom path; an ellipse becomes Béziers within 0.02 px; a singular matrix collapses to a zero-area (1 EMU) shape."
 
 [[feature]]
 id = "transform.list"
 group = "transform"
-status = "pending"
-tests = []
-note = "Transform lists and nested group transforms compose right to left."
+status = "supported"
+tests = [
+  "tests/features/test_transform_compose.py::test_transform_list_applies_right_to_left",
+  "tests/features/test_transform_compose.py::test_the_order_of_a_list_matters",
+  "tests/features/test_transform_compose.py::test_nested_groups_compose_outer_after_inner",
+  "tests/features/test_transform_compose.py::test_nested_groups_in_the_other_order",
+  "tests/features/test_transform_compose.py::test_deep_nesting_equals_the_product_of_the_matrices",
+  "tests/features/test_transform_compose.py::test_group_and_element_transforms_combine",
+  "tests/features/test_transform_compose.py::test_a_group_transform_reaches_every_child",
+  "tests/features/test_transform_compose.py::test_transform_on_the_root_element_applies_to_the_content",
+  "tests/test_units.py::test_transform_list_applies_right_to_left",
+]
+note = "Transform lists (any separators, 12 compositions incl. rotate/skew/non-uniform scale in both orders), nested groups (up to 3 levels, native group frames resolved) and a transform on the root svg compose right to left; every vertex of a rect and a triangle equals the independent matrix product's image (0.01 px)."
 
 [[feature]]
 id = "transform.css-transform"
 group = "transform"
 status = "pending"
 tests = []
-note = "CSS transform property (style attribute or sheet) with units: rotate(45deg), translateX(), scale() (SVG 2)."
+note = "Defect: the CSS transform property (style attribute or style sheet: translate/translateX/rotate/scale/skewX/matrix, deg/rad/turn units) is ignored without warning; the transform attribute accepts deg but reads rad/turn/grad as degrees. Tests in tests/defects/test_transform_pending.py."
 
 [[feature]]
 id = "transform.origin"
 group = "transform"
 status = "pending"
 tests = []
-note = "transform-origin and transform-box (SVG 2 / CSS)."
+note = "Defect: transform-origin and transform-box are ignored (rotate(90) with transform-origin 70px 30px turns about (0,0)), with no warning. Tests in tests/defects/test_transform_pending.py."
 
 # ======== stroke: 描边 ========
 
