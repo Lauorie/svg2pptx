@@ -33,6 +33,8 @@ from .text_encode import encode_texts
 from .text_marks import Plan
 from .text import split_stacked_texts, tag_rotated_texts
 from .text_baseline import accumulate_baseline_shifts, resolve_baselines
+from .text_bidi import write_bidi_controls
+from .text_calc import resolve_font_size_expressions
 from .text_chunks import split_positioned_texts
 from .text_length import apply_text_lengths
 from .text_path_pieces import rewrite_text_paths
@@ -113,6 +115,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     check_errors = failed_first + failed_second
     if unsupported:
         logger.warning("unsupported SVG features: %s", ", ".join(unsupported))
+    styled += resolve_font_size_expressions(root)  # calc() in font-size: before anything reads a font size
     sanitised = sanitise_numbers(root)  # after the CSS: style declarations are attributes now; before everything that reads numbers
     viewports = disable_empty_viewports(root)  # before anything divides by a viewBox
     check_references(root, limits)  # after the CSS (a clip-path may come from a style sheet) and the caps on filter numbers
@@ -145,6 +148,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     baselines = resolve_baselines(root)  # before tagging: a shifted tspan would break the text into several boxes, and y moves
     scripts = baselines.runs_shifted
     rotated = tag_rotated_texts(root)  # after splitting, so every line carries its own anchor
+    styled += write_bidi_controls(root)  # unicode-bidi as formatting characters: after the cuts, before the marks
     encoded = encode_texts(root)  # after every text rewrite: what svg2ooxml loses is written into the characters
     collapsed = collapse_wrappers(root, limits)  # last: every step above read the groups as written
     check_drawn(root, limits)  # every piece of text is a shape of its own by now

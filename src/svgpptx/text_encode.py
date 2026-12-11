@@ -17,8 +17,10 @@ from .css_font import ORIENTATION, TEXT_TRANSFORM
 from .geometry import tag
 from .lengths import font_size_px
 from .text_baseline import SHIFT, rise_percent
-from .text_fonts import east_asian_face, inherited
+from .text_bidi import UNICODE_BIDI, bidi_mode, first_strong_is_rtl
+from .text_fonts import complex_script_face, east_asian_face, inherited
 from .text_marks import EMPTY_PARAGRAPH, EMPTY_RUN, RESERVED, ParagraphPlan, Plan, PlanTable, RunPlan, protect
+from .text_paint import FULL, fill_colour, group_opacity, paint_alpha
 from .text_runs import SCRIPT_AUTO_SHRINK
 from .text_spacing import GAP, spacing_ratio
 from .text_style import CAPS, DECORATION, HIDDEN
@@ -37,6 +39,8 @@ class EncodeStats:
     plans: Tuple[Plan, ...] = ()  # the plan table the marks index (``text_runs`` needs it to read them)
 
 
+XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+_LANGUAGE_TAG = re.compile(r"^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$")
 _UNDERLINES = {"double": "dbl", "dotted": "dotted", "dashed": "dash", "wavy": "wavy"}
 
 
@@ -60,11 +64,29 @@ def run_plan(slot: Slot) -> RunPlan:
     lines = painted.get("lines", "").split()
     underline = (_UNDERLINES.get(painted.get("style", ""), "sng") if "underline" in lines else "none") if declared else None
     fill = (inherited(styled, "fill") or "").strip().lower()
+    underlined = "underline" in lines
+    line_colour = painted.get("colour") if underlined else None
+    line_alpha = round(float(painted.get("alpha", "1")) * group_opacity(styled) * FULL) if underlined and line_colour else FULL
+    same = line_colour == fill_colour(styled) and line_alpha == (paint_alpha(styled) or FULL)   # the line follows the text: nothing to say
+    drawn = fill != "none" and _nearest(styled, HIDDEN) != "1"
     return RunPlan(spacing=spacing_ratio(styled, own_text), baseline=_rise(styled) if own_text else None,
                    east_asian=east_asian_face(inherited(styled, "font-family"), slot.characters),
                    no_fill=fill == "none", hidden=_nearest(styled, HIDDEN) == "1", cap=cap, underline=underline,
                    strike=("line-through" in lines) if declared else None,
-                   underline_colour=painted.get("colour") if "underline" in lines else None)
+                   underline_colour=None if same else line_colour,
+                   underline_alpha=None if same or line_alpha >= FULL else line_alpha,
+                   alpha=paint_alpha(styled) if drawn else None, outline_alpha=paint_alpha(styled, "stroke"),
+                   complex_script=complex_script_face(inherited(styled, "font-family"), slot.characters),
+                   language=_language(styled) if cap in ("all", "small") else None)
+
+
+def _language(node: etree._Element) -> Optional[str]:
+    """The language of an element (``xml:lang``, else ``lang``, of itself or the nearest ancestor), when it is a plain tag."""
+    for holder in (node, *node.iterancestors()):
+        value = (holder.get(XML_LANG) or holder.get("lang") or "").strip() if isinstance(holder.tag, str) else ""
+        if value:
+            return value if _LANGUAGE_TAG.match(value) else None
+    return None
 
 
 def _rise(node: etree._Element) -> Optional[int]:
@@ -94,12 +116,16 @@ def paragraph_plan(text: etree._Element) -> ParagraphPlan:
     vertical = None
     if mode in _VERTICAL_MODES:
         vertical = "vert" if mode.startswith("sideways") else _ORIENTATIONS.get((inherited(text, ORIENTATION) or "").strip().lower(), "eaVert")
-    if direction != "rtl" and vertical is None and not any(_RIGHT_TO_LEFT.search(slot.characters) for slot in slots(text)):
+    if direction != "rtl" and vertical is None and bidi_mode(text) != "plaintext" and not any(_RIGHT_TO_LEFT.search(slot.characters) for slot in slots(text)):
         return EMPTY_PARAGRAPH
     backwards = direction == "rtl"
     anchor = (inherited(text, "text-anchor") or "start").strip().lower()
     align = {"middle": "ctr", "end": "l" if backwards else "r"}.get(anchor, "r" if backwards else "l")
-    return ParagraphPlan(align=align, right_to_left=backwards, vertical=vertical)
+    flagged = backwards
+    if bidi_mode(text) == "plaintext":  # the paragraph runs as its first strong character does; the anchor still follows direction
+        first = first_strong_is_rtl("".join(slot.characters for slot in slots(text)))
+        flagged = backwards if first is None else first
+    return ParagraphPlan(align=align, right_to_left=flagged, vertical=vertical)
 
 
 def _strip_reserved(text: etree._Element) -> None:
@@ -134,7 +160,8 @@ def encode_texts(root: etree._Element) -> EncodeStats:
             changed = changed or characters != slot.characters
             slot.write(characters)
             planned += plan != EMPTY_RUN
-        if paragraph.right_to_left and text.get("direction") is None:
+        text.attrib.pop(UNICODE_BIDI, None)
+        if (inherited(text, "direction") or "").strip().lower() == "rtl" and text.get("direction") is None:
             text.set("direction", "rtl")  # the converter places the frame for the direction it finds on the text itself
             changed = True
         for node in text.iter():

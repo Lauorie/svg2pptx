@@ -440,6 +440,7 @@ still exercise it). Counts are occurrences in the whole corpus.
 | `text.transformed` | none | — | — |
 | `text.font-family` | yes | attr `font-family` ×298, css `font-family` ×145 | — |
 | `text.font-size` | yes | attr `font-size` ×2195, css `font-size` ×125 | — |
+| `text.font-size-expression` | none | — | — |
 | `text.font-weight` | yes | attr `font-weight` ×831, css `font-weight` ×86 | — |
 | `text.font-style` | yes | attr `font-style` ×309, css `font-style` ×35 | — |
 | `text.font-variant` | none | — | — |
@@ -454,6 +455,7 @@ still exercise it). Counts are occurrences in the whole corpus.
 | `text.text-length` | none | — | — |
 | `text.writing-mode` | none | — | — |
 | `text.bidi` | none | — | — |
+| `text.bidi-override` | none | — | — |
 | `text.text-path` | yes | `textPath` ×2, attr `startOffset` ×2 | — |
 | `text.text-path-curved` | none | — | — |
 | `text.tref` | none | — | — |

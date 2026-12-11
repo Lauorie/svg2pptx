@@ -30,7 +30,9 @@ ESC, SPACE, NO_BREAK = "\ufdd0", "\ufdd1", "\ufdd2"
 RESERVED = (ESC, SPACE, NO_BREAK)
 _RESTORED = {SPACE: " ", NO_BREAK: "\u00a0"}
 # Space characters svg2ooxml collapses or trims (Python's str.split() set), besides the two with a stand-in of their own.
-_FRAGILE = re.compile("[\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\t\n\r\x0b\x0c\x1c-\x1f\x85" + "".join(RESERVED) + "]")
+# ... and the bidirectional formatting characters (``text_bidi``), which it would count as glyphs when it sizes the frame.
+BIDI_CONTROLS = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+_FRAGILE = re.compile("[\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\t\n\r\x0b\x0c\x1c-\x1f\x85" + BIDI_CONTROLS + "".join(RESERVED) + "]")
 _TOKEN = re.compile(f"{ESC}([^{ESC}]*){ESC}|{ESC}")
 
 
@@ -43,10 +45,15 @@ class RunPlan:
     no_fill: bool = False              # the glyphs are not filled (a:noFill)
     baseline: Optional[int] = None     # a:rPr baseline in thousandths of a percent of the font size
     hidden: bool = False               # laid out but not painted: no fill and no outline
-    cap: Optional[str] = None          # a:rPr cap: "small" or "none"
+    cap: Optional[str] = None          # a:rPr cap: "all", "small" or "none"
     underline: Optional[str] = None    # a:rPr u: sng, dbl, dotted, dash, wavy or none
     strike: Optional[bool] = None      # a:rPr strike: sngStrike or noStrike
     underline_colour: Optional[str] = None  # a:uFill colour (RRGGBB) when the line is not in the text's colour
+    underline_alpha: Optional[int] = None   # a:alpha of that colour
+    alpha: Optional[int] = None        # a:alpha of the fill (thousandths of a per cent): opacity of the run and its ancestors times fill-opacity
+    outline_alpha: Optional[int] = None  # the same for the outline (stroke-opacity)
+    complex_script: Optional[str] = None  # a:cs typeface
+    language: Optional[str] = None     # a:rPr lang, for a run drawn in capitals (the language decides how letters are capitalised)
 
 
 @dataclass(frozen=True)

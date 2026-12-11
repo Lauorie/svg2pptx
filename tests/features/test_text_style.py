@@ -147,9 +147,10 @@ def test_decoration_on_single_runs_and_inherited_by_runs(convert: Convert) -> No
 
 
 def test_the_colour_of_an_underline(convert: Convert) -> None:
+    """The line has the fill of the declaring element; a colour given for the line is ignored, as Chromium ignores it on SVG text
+    (``chromium_paint_probes``: 'text-decoration-color does nothing on SVG text'). More in ``test_text_paint_fixes``."""
     _, root = convert(text('fill="#000000" style="text-decoration:underline double blue"') + text('style="text-decoration:underline;text-decoration-color:#ff0000"', y=90))
-    fills = [shape.find(".//{*}rPr/{*}uFill/{*}solidFill/{*}srgbClr").get("val") for shape in root.iter("{*}sp")]
-    assert fills == ["0000FF", "FF0000"]
+    assert [shape.find(".//{*}rPr/{*}uFill") for shape in root.iter("{*}sp")] == [None, None]
     assert [box.runs[0].underline for box in boxes(root)] == ["dbl", "sng"]
 
 
@@ -160,16 +161,19 @@ def test_text_transform_rewrites_the_characters(convert: Convert, value: str, so
     for body in (text(f'style="text-transform:{value}"', source), f"<style>.t{{text-transform:{value}}}</style>" + text('class="t"', source),
                  f'<g style="text-transform:{value}"><g>' + text("", source) + "</g></g>"):
         box = only_box(convert(body)[1])
-        assert (box.text, [run.cap for run in box.runs]) == (shown, [None])
+        if value == "uppercase":   # a run property: the characters stay as typed (review round 1, T13)
+            assert (box.text, [run.cap for run in box.runs]) == (source, ["all"])
+        else:
+            assert (box.text, [run.cap for run in box.runs]) == (shown, [None])
 
 
 def test_text_transform_on_runs_and_across_them(convert: Convert) -> None:
     box = only_box(convert(text("", 'ab <tspan style="text-transform:uppercase">cd</tspan> ef'))[1])
-    assert box.text == "ab CD ef"
+    assert [(run.text, run.cap) for run in box.runs] == [("ab ", None), ("cd", "all"), (" ef", None)]
     box = only_box(convert(text('style="text-transform:capitalize"', 'one tw<tspan font-weight="bold">o three</tspan> four'))[1])
     assert [run.text for run in box.runs] == ["One Tw", "o Three", " Four"]   # a word that continues in the next run is not capitalised again
     box = only_box(convert(text('style="text-transform:uppercase"', 'ab<tspan style="text-transform:none">cd</tspan>'))[1])
-    assert box.text == "ABcd"
+    assert [(run.text, run.cap) for run in box.runs] == [("ab", "all"), ("cd", None)]
 
 
 def test_text_transform_as_an_attribute_is_ignored_as_in_chromium(convert: Convert) -> None:
@@ -178,7 +182,7 @@ def test_text_transform_as_an_attribute_is_ignored_as_in_chromium(convert: Conve
 
 def test_a_transformed_centred_text_stays_centred(convert: Convert) -> None:
     box = only_box(convert(text('style="text-transform:uppercase" text-anchor="middle"', "straße", x=200))[1])
-    assert (box.text, box.algn, box.x + box.w / 2) == ("STRASSE", "ctr", pytest.approx(200, abs=0.06))
+    assert (box.text, box.runs[0].cap, box.algn, box.x + box.w / 2) == ("straße", "all", "ctr", pytest.approx(200, abs=0.06))
 
 
 # --- text.fill-and-stroke -------------------------------------------------------------------------------------------

@@ -21,7 +21,7 @@ def has(name: str) -> Callable[[etree._Element], bool]:
 def test_registry_holds_exactly_the_rows_proven_unsupported() -> None:
     """A detector is registered only with its row in features.toml (test_feature_matrix checks the pairing)."""
     assert sorted(unsupported.DETECTORS) == [
-        "fill.mesh-gradient", "fill.pattern", "shapes.geometry-expression", "stroke.paint-order", "text.decoration-overline", "text.font-size-adjust", "text.font-stretch", "text.kerning", "text.rotate-attribute", "text.svg-fonts",
+        "fill.mesh-gradient", "fill.pattern", "shapes.geometry-expression", "stroke.paint-order", "text.bidi-override", "text.decoration-overline", "text.font-size-adjust", "text.font-size-expression", "text.font-stretch", "text.kerning", "text.rotate-attribute", "text.svg-fonts",
         "text.tref", "text.word-spacing", "transform.css-unresolved"]
     root = etree.fromstring(svg_document(RECT, defs=TURBULENCE).encode())
     assert unsupported.find_unsupported(root) == ()

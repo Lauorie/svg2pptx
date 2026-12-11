@@ -22,7 +22,7 @@ from typing import Optional, Tuple
 import tinycss2
 from lxml import etree
 
-from . import css_geometry, transforms
+from . import css_geometry, text_bidi, text_calc, transforms
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +109,20 @@ def _overline(root: etree._Element) -> bool:
     return False
 
 
+def _font_size_expression(root: etree._Element) -> bool:
+    """A font size given as an expression whose value only a browser knows (viewport units, ``var()``): the inherited size is used."""
+    pairs = [(node, value) for node in root.iter() if isinstance(node.tag, str) and (value := property_value(node, "font-size")) is not None]
+    return _has_text(root) and text_calc.unresolvable(root, pairs)
+
+
+def _bidi_override(root: etree._Element) -> bool:
+    """A forced character order inside a text whose glyphs are placed one by one: the frames are cut in logical order."""
+    return text_bidi.overrides_placed_glyphs(root, lambda node: property_value(node, "unicode-bidi"))
+
+
 TEXT_DETECTORS: Mapping[str, Detector] = MappingProxyType({
+    "text.bidi-override": _bidi_override,
+    "text.font-size-expression": _font_size_expression,
     "text.decoration-overline": _overline,
     "text.rotate-attribute": _rotates_glyphs,
     "text.word-spacing": _word_spacing,

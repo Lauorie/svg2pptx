@@ -9,8 +9,8 @@ Everything is rewritten as Chromium computes it (``tests/features/chromium_text_
 * ``font-style: oblique <angle>`` is italic;
 * ``fill`` / ``stroke``: ``currentColor`` is the inherited ``color``; a colour with an alpha channel becomes the
   opaque colour and an opacity; ``transparent`` is ``none``;
-* ``text-transform`` (CSS only) rewrites the characters; ``font-variant: all-small-caps`` lower-cases them so that
-  DrawingML's small capitals show every letter small;
+* ``text-transform: uppercase`` and small capitals are run properties (``a:rPr cap="all"`` / ``"small"``): the stored
+  characters stay as written; ``lowercase`` and ``capitalize`` have no DrawingML counterpart and rewrite them;
 * decorations are painted on everything inside the element that declares them, also inside a group: the lines that
   apply to each element are written as ``DECORATION`` for the run plans.
 """
@@ -27,11 +27,13 @@ from .css_font import DECORATION_COLOUR, DECORATION_STYLE, TEXT_TRANSFORM
 from .geometry import tag
 from .lengths import fmt_number, font_size_px
 from .text_fonts import inherited
+from .text_paint import rgb, unit_interval
 from .text_tree import slots, texts
 
 logger = logging.getLogger(__name__)
 HIDDEN = "data-s2p-hidden"          # "1": the characters are laid out but not painted; "0": painted inside a hidden parent
-CAPS = "data-s2p-caps"                # "small": drawn in small capitals; "none": not, inside a text that is
+CAPS = "data-s2p-caps"                # "all": drawn in capitals; "small": in small capitals; "none": neither, inside a text that is
+XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 DECORATION = "data-s2p-decoration"  # the lines painted on an element: "underline", "line-through", both, or "none"
 _LINES = ("underline", "line-through", "overline")
 _LINE_STYLES = ("solid", "double", "dotted", "dashed", "wavy")
@@ -111,42 +113,70 @@ def _paint(node: etree._Element, name: str, is_text: bool) -> int:
     return 1
 
 
-def _capitalised(characters: str, starts_word: bool) -> Tuple[str, bool]:
-    """``text-transform: capitalize``: the first letter of every word; returns the state for the next stretch."""
-    out: List[str] = []
-    for character in characters:
-        if character.isalnum() or character in "_'’":
-            out.append(character.upper() if starts_word and character.isalpha() else character)
-            starts_word = False
-        else:
-            out.append(character)
-            starts_word = True
-    return "".join(out), starts_word
+_DOTTED_I = ("tr", "az")  # languages whose i keeps its dot in capitals and whose I has none in small letters
+
+
+def _lower(characters: str, language: str) -> str:
+    if language in _DOTTED_I:
+        characters = characters.replace("I\u0307", "i").replace("\u0130", "i").replace("I", "\u0131")
+    return characters.lower()
+
+
+def _upper_initial(character: str, language: str) -> str:
+    return "\u0130" if character == "i" and language in _DOTTED_I else character.upper()
+
+
+def _language_of(node: etree._Element) -> str:
+    """The primary language subtag in force on an element, lower case ('' when none is declared)."""
+    for holder in (node, *node.iterancestors()):
+        value = (holder.get(XML_LANG) or holder.get("lang") or "") if isinstance(holder.tag, str) else ""
+        if value.strip():
+            return value.strip().split("-")[0].lower()
+    return ""
 
 
 def _transform_characters(text: etree._Element) -> int:
-    """Apply ``text-transform`` and the lower-casing of ``all-small-caps`` to the characters of a text."""
+    """Apply ``text-transform: lowercase | capitalize`` to the characters of a text.
+
+    DrawingML has no lower-case or capitalise property, so these two rewrite the stored characters (by the rules of
+    the element's language for the dotted and dotless i of Turkish and Azerbaijani). ``uppercase`` and small
+    capitals do not: they are run properties (``CAPS``) and the characters stay as the author wrote them. The one
+    exception is ``font-variant: all-small-caps``: ``cap="small"`` draws capitals at full height, so its capitals
+    are stored as small letters.
+    """
     changed, starts_word = 0, True
     for slot in slots(text):
         characters = slot.characters
         if not characters:
             continue
         mode = (inherited(slot.styled, TEXT_TRANSFORM) or "none").lower()
+        language = _language_of(slot.styled)
         written = characters
-        if mode == "uppercase":
-            written = characters.upper()
-        elif mode == "lowercase":
-            written = characters.lower()
+        if mode == "lowercase":
+            written = _lower(characters, language)
         if mode == "capitalize":
-            written, starts_word = _capitalised(characters, starts_word)
+            out: List[str] = []
+            for character in characters:
+                if character.isalnum() or character in "_'\u2019":
+                    out.append(_upper_initial(character, language) if starts_word and character.isalpha() else character)
+                    starts_word = False
+                else:
+                    out.append(character)
+                    starts_word = True
+            written = "".join(out)
         else:
-            starts_word = not (characters[-1].isalnum() or characters[-1] in "_'’")
-        if any(value in ("all-small-caps", "all-petite-caps") for value in (inherited(slot.styled, "font-variant") or "").lower().split()):
-            written = written.lower()
+            starts_word = not (characters[-1].isalnum() or characters[-1] in "_'\u2019")
+        if _all_small(slot.styled):
+            written = _lower(written, language)  # DrawingML's small capitals leave capitals tall: every letter small needs small letters
         if written != characters:
             slot.write(written)
             changed += 1
     return changed
+
+
+def _all_small(node: etree._Element) -> bool:
+    values = (inherited(node, "font-variant") or "").lower().split()
+    return any(value in ("all-small-caps", "all-petite-caps") for value in values)
 
 
 def _decoration(node: etree._Element) -> Dict[str, str]:
@@ -159,10 +189,11 @@ def _decoration(node: etree._Element) -> Dict[str, str]:
     style = next((token.lower() for token in tokens if token.lower() in _LINE_STYLES), (node.get(DECORATION_STYLE) or "").lower())
     if style in _LINE_STYLES and style != "solid":
         found["style"] = style
-    other = [token for token in tokens if token.lower() not in _LINES + _LINE_STYLES + ("none", "blink")]
-    colour = _colour(" ".join(other) if other else (node.get(DECORATION_COLOUR) or ""))
-    if colour is not None:
-        found["colour"] = "".join(f"{channel:02X}" for channel in colour[:3])
+    # The lines are painted with the fill of the element that declares them (text-decoration-color does nothing on SVG text).
+    paint = rgb(inherited(node, "fill") if inherited(node, "fill") is not None else "black")
+    if paint is not None:
+        found["colour"] = paint[0]
+        found["alpha"] = fmt_number(round(paint[1] * unit_interval(inherited(node, "fill-opacity")), 4))
     return found
 
 
@@ -191,6 +222,7 @@ def _merged(above: Dict[str, str], own: Dict[str, str]) -> Dict[str, str]:
     if not own:
         return above
     lines = sorted(set(above.get("lines", "").split()) | set(own["lines"].split()))
+    # every line an element is crossed by is painted with the fill of the nearest element that declares a decoration
     return {**above, **own, "lines": " ".join(lines)}
 
 
@@ -209,12 +241,14 @@ def _normalise(text: etree._Element) -> int:
             angle = style[len("oblique"):].strip()
             node.set("font-style", "normal" if angle.lstrip("-+").startswith("0") and not angle.strip("-+0.degra ") else "italic")
             written += 1
-        if node is text or node.get("font-variant") is not None:
+        if node is text or node.get("font-variant") is not None or node.get(TEXT_TRANSFORM) is not None:
             # svg2ooxml spaces out a text with font-variant: the capitals travel in the run plans instead
             small = any(value in _SMALL_CAPS for value in (inherited(node, "font-variant") or "").strip().lower().split())
-            if node.get("font-variant") is not None or small:
-                node.set(CAPS, "small" if small else "none")
-                node.set("font-variant", "normal")
+            upper = (inherited(node, TEXT_TRANSFORM) or "").strip().lower() == "uppercase"
+            if node.get("font-variant") is not None or node.get(TEXT_TRANSFORM) is not None or small or upper:
+                node.set(CAPS, "small" if _all_small(node) else "all" if upper else "small" if small else "none")
+                if node.get("font-variant") is not None or small:
+                    node.set("font-variant", "normal")
                 written += 1
         written += _paint(node, "fill", node is text) + _paint(node, "stroke", node is text)
         if node.get("visibility") is not None or node is text:

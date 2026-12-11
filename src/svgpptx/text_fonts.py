@@ -104,6 +104,41 @@ def east_asian_face(families: Optional[str], characters: str) -> Optional[str]:
     return faces.get(_kind(names), faces["sans-serif"])
 
 
+# Scripts PowerPoint draws with the complex-script typeface (a:cs): right-to-left scripts, Indic scripts, Thai and its neighbours.
+COMPLEX = re.compile("[\u0590-\u08ff\u0900-\u109f\u1780-\u17ff\ufb1d-\ufdcf\ufdf0-\ufdff\ufe70-\ufefc]")
+_COMPLEX_RANGES = ((0x0590, 0x08FF, "semitic"), (0xFB1D, 0xFDFF, "semitic"), (0xFE70, 0xFEFC, "semitic"), (0x0900, 0x0DFF, "indic"),
+                   (0x0E00, 0x0EFF, "thai"), (0x1780, 0x17FF, "thai"))
+# (script, kind) -> typeface when the list names no usable family; faces that ship with Windows.
+DEFAULT_COMPLEX_FACES: Mapping[str, Mapping[str, str]] = MappingProxyType({
+    "semitic": MappingProxyType({"serif": "Times New Roman", "sans-serif": "Arial", "monospace": "Courier New"}),
+    "indic": MappingProxyType({"sans-serif": "Nirmala UI"}),
+    "thai": MappingProxyType({"sans-serif": "Leelawadee UI"}),
+    "other": MappingProxyType({"sans-serif": "Arial"}),
+})
+
+
+def complex_script_face(families: Optional[str], characters: str) -> Optional[str]:
+    """The ``a:cs`` typeface of a run, or None when the run has no complex-script character.
+
+    The first family of the list that is a real face (not a generic keyword, not an East Asian face) is the face a
+    browser tries first, and svg2ooxml writes it as ``a:latin`` only; else a default for the script and the kind of
+    the list (``DEFAULT_COMPLEX_FACES``).
+    """
+    found = COMPLEX.search(characters)
+    if found is None:
+        return None
+    names = split_families(families)
+    if not names:
+        return None  # no family at all: the theme's faces apply to every script
+    for name in names:
+        if name.lower() not in GENERIC and not is_east_asian_face(name):
+            return name
+    code = ord(found.group())
+    script = next((kind for low, high, kind in _COMPLEX_RANGES if low <= code <= high), "other")
+    faces = DEFAULT_COMPLEX_FACES[script]
+    return faces.get(_kind(names), faces["sans-serif"])
+
+
 def inherited(node: etree._Element, name: str) -> Optional[str]:
     """The value of an inherited property for an element: its own attribute, else the nearest ancestor's (``inherit`` skipped)."""
     for holder in (node, *node.iterancestors()):

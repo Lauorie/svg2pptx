@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from lxml import etree
 
-from .text_marks import EMPTY, EMPTY_RUN, ESC, ParagraphPlan, Piece, Plan, RunPlan, decode, has_marks
+from .text_marks import BIDI_CONTROLS, EMPTY, EMPTY_RUN, ESC, ParagraphPlan, Piece, Plan, RunPlan, decode, has_marks
 from .text_spacing import spacing_attribute
 
 logger = logging.getLogger(__name__)
@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 SCRIPT_AUTO_SHRINK = 0.62
 LINE_ASCENT, LINE_HEIGHT = 0.8, 1.5  # svg2ooxml's frame of a line: top 0.8 em above the baseline, 1.5 em high
 DEFAULT_SIZE = 1800
+FULL_ALPHA = 100_000
 MAX_SIZE = 400_000  # ST_TextFontSize  # what PowerPoint uses for a run without sz, in hundredths of a point
 
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -67,6 +68,24 @@ def _flag(properties: etree._Element, name: str, value: str, default: str) -> No
         properties.set(name, value)
 
 
+def _set_alpha(holder: etree._Element, alpha: int) -> None:
+    """Write the opacity of the fill directly inside ``holder`` (``a:rPr`` or ``a:ln``).
+
+    A solid colour gets exactly ``alpha``, replacing what svg2ooxml wrote (it knows the text's own ``opacity`` only).
+    The stops of a gradient carry their ``stop-opacity`` alone, so each is multiplied by ``alpha``.
+    """
+    for colour in holder.findall(f"{A}solidFill/*"):
+        for old in colour.findall(f"{A}alpha"):
+            colour.remove(old)
+        etree.SubElement(colour, f"{A}alpha").set("val", str(alpha))
+    for colour in holder.findall(f"{A}gradFill/{A}gsLst/{A}gs/*"):
+        stops = colour.findall(f"{A}alpha")
+        own = int(stops[0].get("val") or FULL_ALPHA) if stops else FULL_ALPHA
+        for old in stops:
+            colour.remove(old)
+        etree.SubElement(colour, f"{A}alpha").set("val", str(round(own * alpha / FULL_ALPHA)))
+
+
 def _apply_run(properties: etree._Element, plan: RunPlan) -> None:
     """Write one run's plan on its ``a:rPr``."""
     if plan.spacing is not None:
@@ -91,7 +110,19 @@ def _apply_run(properties: etree._Element, plan: RunPlan) -> None:
         holder = _put(properties, "uFill")
         for old in list(holder):
             holder.remove(old)
-        etree.SubElement(etree.SubElement(holder, f"{A}solidFill"), f"{A}srgbClr").set("val", plan.underline_colour)
+        colour = etree.SubElement(etree.SubElement(holder, f"{A}solidFill"), f"{A}srgbClr")
+        colour.set("val", plan.underline_colour)
+        if plan.underline_alpha is not None:
+            etree.SubElement(colour, f"{A}alpha").set("val", str(plan.underline_alpha))
+    if plan.language:
+        properties.set("lang", plan.language)
+    if plan.alpha is not None:
+        _set_alpha(properties, plan.alpha)
+    if plan.outline_alpha is not None:
+        for outline in properties.findall(f"{A}ln"):
+            _set_alpha(outline, plan.outline_alpha)
+    if plan.complex_script:
+        _put(properties, "cs").set("typeface", plan.complex_script)
     if plan.hidden:
         for old in properties.findall(f"{A}ln"):
             properties.remove(old)
@@ -296,7 +327,7 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
                 east_asian += bool(run_plan.east_asian) and bool(piece.text)
                 scripts += bool(run_plan.baseline) and bool(piece.text)
                 resolved.append((piece, run_plan if piece.plan is not None else None))
-            after += sum(len(piece.text) for piece in pieces) + 1
+            after += sum(1 for piece in pieces for character in piece.text if character not in BIDI_CONTROLS) + 1  # formatting characters take no room
             _split(run, resolved)
         if touched:
             _rescale(shape, before, after)
