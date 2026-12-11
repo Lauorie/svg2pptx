@@ -123,65 +123,97 @@ note = "CSS background / background-color on the root svg element (browsers pain
 [[feature]]
 id = "shapes.rect"
 group = "shapes"
-status = "pending"
-tests = []
-note = "rect x, y, width, height."
+status = "supported"
+tests = [
+  "tests/features/test_shapes.py::test_rect_is_a_preset_rect_with_the_svg_frame",
+  "tests/features/test_shapes.py::test_rect_offset_and_extent_are_exact_emu",
+  "tests/features/test_shapes.py::test_rect_without_x_and_y_starts_at_the_origin",
+  "tests/features/test_shapes.py::test_rect_lengths_in_absolute_units",
+  "tests/features/test_shapes.py::test_rect_percentages_refer_to_the_viewport",
+  "tests/features/test_shapes.py::test_rect_number_spellings",
+]
+note = "rect x, y, width, height. A rect is prst=rect with off/ext = x,y,w,h (9525 EMU/px), no rot/flip; defaults x=y=0; px/pt/mm/cm/in and % of the viewport verified. A rect covering the whole canvas becomes the slide background instead of a shape. Known unit defect outside this claim: em ignores font-size (see tests/defects/test_shapes_pending.py)."
 
 [[feature]]
 id = "shapes.rect-rounded"
 group = "shapes"
-status = "pending"
-tests = []
-note = "rect rx/ry, incl. only one given (the other copies it) and values clamped to half the width/height."
+status = "approximate"
+tests = [
+  "tests/features/test_shapes.py::test_equal_corner_radii_are_a_round_rect_preset",
+  "tests/features/test_shapes.py::test_radius_beyond_half_the_side_is_clamped_to_a_pill",
+  "tests/features/test_shapes.py::test_unequal_corner_radii_become_bezier_corners_within_bound",
+  "tests/features/test_shapes.py::test_rounded_rect_edges_start_where_the_corners_end",
+]
+note = "Equal radii (also rx only or ry only, the other copies it, and clamping on a square) become prst=roundRect with adj = r/min(w,h)*100000 (exact). Unequal radii (also after clamping to w/2, h/2) become a custGeom of 4 lines + 4 cubic Béziers on the same frame; sampled outline stays within 0.02 px of the true rounded rectangle (Bézier quarter-ellipse error ~3e-4 of the radius). ry=0 with rx>0 is wrong: see shapes.degenerate."
 
 [[feature]]
 id = "shapes.circle"
 group = "shapes"
-status = "pending"
-tests = []
-note = "circle cx, cy, r."
+status = "supported"
+tests = [
+  "tests/features/test_shapes.py::test_circle_is_a_preset_ellipse_on_its_bounding_box",
+  "tests/features/test_shapes.py::test_circle_without_centre_is_centred_on_the_origin",
+  "tests/features/test_shapes.py::test_circle_lengths_in_absolute_units",
+  "tests/features/test_shapes.py::test_circle_centre_percentages_refer_to_the_viewport",
+]
+note = "circle cx, cy, r. prst=ellipse on the frame (cx-r, cy-r, 2r, 2r), no rot/flip; defaults cx=cy=0; absolute units and % centre verified. Known defect outside this claim: a % radius uses the viewport width, not the normalised diagonal (tests/defects/test_shapes_pending.py)."
 
 [[feature]]
 id = "shapes.ellipse"
 group = "shapes"
 status = "pending"
 tests = []
-note = "ellipse cx, cy, rx, ry (SVG 2: rx/ry auto)."
+note = "Defect: SVG 2 auto radius not implemented (rx only / ry only / auto gives a flat 1 EMU line instead of a circle). rx and ry both given work (prst=ellipse on the bounding box); tests in tests/defects/test_shapes_pending.py."
 
 [[feature]]
 id = "shapes.line"
 group = "shapes"
-status = "pending"
-tests = []
-note = "line x1, y1, x2, y2."
+status = "supported"
+tests = [
+  "tests/features/test_shapes.py::test_line_is_a_custom_path_from_the_first_to_the_second_point",
+  "tests/features/test_shapes.py::test_line_defaults_start_at_the_origin",
+  "tests/features/test_shapes.py::test_line_lengths_in_units",
+  "tests/features/test_shapes.py::test_line_without_a_stroke_draws_nothing_visible",
+]
+note = "line x1,y1,x2,y2. A custGeom path moveTo(x1,y1) lnTo(x2,y2) in the bounding-box frame (a flat line has a 1 EMU extent), every direction; stroke width/colour carried to a:ln; no stroke gives a:ln noFill; defaults 0; mm/pt/% verified."
 
 [[feature]]
 id = "shapes.polyline"
 group = "shapes"
-status = "pending"
-tests = []
-note = "polyline points (open)."
+status = "supported"
+tests = [
+  "tests/features/test_shapes.py::test_polyline_is_an_open_path_through_its_points",
+  "tests/features/test_shapes.py::test_polyline_with_a_fill_stays_open",
+  "tests/features/test_shapes.py::test_polyline_of_two_points_is_a_line",
+  "tests/features/test_shapes.py::test_point_lists_use_the_compact_number_syntax",
+]
+note = "polyline points (open). custGeom moveTo + lnTo per point, no close even with a fill; comma/space/newline separators and compact numbers (10-20 60.5.5 1e1,30); two points give one segment."
 
 [[feature]]
 id = "shapes.polygon"
 group = "shapes"
-status = "pending"
-tests = []
-note = "polygon points (closed)."
+status = "supported"
+tests = [
+  "tests/features/test_shapes.py::test_polygon_is_a_closed_path_through_its_points",
+  "tests/features/test_shapes.py::test_point_lists_use_the_compact_number_syntax",
+  "tests/features/test_shapes.py::test_polygon_of_two_points_is_a_closed_line",
+  "tests/features/test_shapes.py::test_polygon_with_many_points_keeps_every_vertex",
+]
+note = "polygon points (closed). custGeom moveTo + lnTo per point then a:close (an extra lnTo back to the start point may precede it, same outline); separators, compact numbers, two points and a 12-gon verified."
 
 [[feature]]
 id = "shapes.degenerate"
 group = "shapes"
 status = "pending"
 tests = []
-note = "Zero-sized shapes (width/height/r/rx = 0) draw nothing; negative sizes are errors; an odd number of point coordinates."
+note = "Defects: negative rect width/height is drawn (abs value, moved) instead of nothing; zero-sized rect/ellipse/circle with a stroke draws the stroked edge; rx>0 with ry=0 still rounds. Zero-size fill-only shapes, odd trailing coordinate, negative rx work; a bad token in points does not stop the list. Tests in tests/defects/test_shapes_pending.py."
 
 [[feature]]
 id = "shapes.geometry-properties"
 group = "shapes"
 status = "pending"
 tests = []
-note = "SVG 2 geometry properties set through CSS: x, y, width, height, cx, cy, r, rx, ry, d (the corpus sets rx/ry in style sheets)."
+note = "Defect: x, y, width, height, cx, cy, r, rx, ry, d given through style or a style sheet are ignored (a rect with style width/height collapses to a 1 EMU shape at the origin), with no warning. Tests in tests/defects/test_shapes_pending.py."
 
 # ======== path: 路径命令 ========
 
