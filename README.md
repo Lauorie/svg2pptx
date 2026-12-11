@@ -2,7 +2,7 @@
 
 把 `gemini-nano-banana-3` 产出的分层 SVG 转成原生可编辑的 PPTX（每个 SVG 一页）。
 转换核心是开源库 [svg2ooxml](https://github.com/BramAlkema/svg2ooxml) 0.8.2（**AGPL-3.0**，另有商业授权）；
-本目录的代码只做两件事：转换前把 SVG 改写成它能正确处理的形式，转换后修掉它产物里的缺陷。
+本目录的 `svgpptx` 包只做两件事：转换前把 SVG 改写成它能正确处理的形式，转换后修掉它产物里的缺陷。
 
 > 本文前半部分（"部署"到"上线前要知道的"）是给接入的后端看的；后半部分的两张表是给以后维护转换质量的人看的。
 
@@ -14,8 +14,8 @@
 |---|---|
 | Python | **3.13 及以上**（svg2ooxml 的硬性要求，3.12 装不上） |
 | 系统 | Linux，纯 CPU，不需要 GPU，不需要联网（装依赖时除外） |
-| 资源 | 单个转换进程峰值内存约 200 MB（实测 45 MB 的 SVG）；单张 0.1–2 秒 |
-| LibreOffice | **转换不需要**。只有 `render_check.py`（人工核对用）需要 `soffice` |
+| 资源 | 重构为 `svgpptx` 包之前实测：单个转换进程峰值内存约 200 MB，单张 0.1–2 秒；新包未重测 |
+| LibreOffice | **转换不需要**。只有 `svgpptx-check`（人工核对用）需要 `soffice` |
 
 ### 2. 安装
 
@@ -24,119 +24,142 @@
 ```bash
 cd svg-to-pptx
 uv venv --python 3.13 .venv
-uv pip install -p .venv/bin/python -r requirements.lock   # 锁定版本，和验证过的环境一致
+uv pip install -p .venv/bin/python -r requirements.lock -e .   # 先装锁定的依赖版本，再装本包
 ```
 
-没有 `uv` 时：`python3.13 -m venv .venv && .venv/bin/pip install -r requirements.lock`。
+没有 `uv` 时：`python3.13 -m venv .venv && .venv/bin/pip install -r requirements.lock -e .`。
 
-`requirements.lock` 是验证时的精确版本；`requirements.txt` 是直接依赖的范围。
-**`svg2ooxml` 必须是 0.8.2**：本目录的修复都是针对这个版本的行为写的，换版本要重新逐张核对。
+`requirements.lock` 是验证时的精确版本；`pyproject.toml` 里是直接依赖的约束。
+**`svg2ooxml` 必须是 0.8.2**（`pyproject.toml` 里写死 `==0.8.2`）：本包的修复都是针对这个版本的行为写的，换版本要重新逐张核对。
+开发用的 `pytest`、`mypy`、`ruff` 在可选依赖 `dev` 里（`-e ".[dev]"`）。
 
 ### 3. 装完自检
 
 ```bash
-.venv/bin/python svg_to_pptx.py /tmp/s2p_check path/to/any.svg
-# 期望最后一行：converted 1, failed 0 -> /tmp/s2p_check/pptx
-# 且第一行的 converter quirks 四项全为 True（说明装到的确实是 0.8.2）
+.venv/bin/svgpptx /tmp/s2p_check path/to/any.svg
+# 期望最后一行：converted 1, failed 0, skipped 0 -> /tmp/s2p_check/pptx
+# 且第一行里 ConverterQuirks 的四项全为 True（说明装到的确实是 0.8.2）
 ```
+
+也可以 `.venv/bin/python -m svgpptx ...`，等价；`.venv/bin/svgpptx --version` 看包版本。
 
 ### 4. 调用方式
 
 **方式 A：进程内调用（推荐给常驻服务）**
 
 ```python
-import sys
-sys.path.insert(0, "/path/to/svg-to-pptx")     # 模块是平铺的脚本，不是安装包
 from pathlib import Path
-from converter import Converter
+from svgpptx import Converter
 
-converter = Converter()                         # 进程启动时建一次，约 0.4 秒
-record = converter.convert(Path("in/figure.svg"), Path("out/figure.pptx"))
-if record["ok"]:
-    ...   # out/figure.pptx 已写好
+converter = Converter()                         # 进程启动时建一次（会先转一张自检 SVG）
+result = converter.convert_file(Path("in/figure.svg"), Path("out/figure.pptx"))
+if result.ok:
+    ...   # out/figure.pptx 已写好；result.warnings 里有需要提示用户的事
 else:
-    ...   # record["error"] 是原因；out/figure.pptx 不会被创建或改动
+    ...   # result.error_code（ErrorCode 枚举）和 result.error_message 是原因；目标文件不会被创建或改动
 ```
 
-- `convert()` **不会因为输入文件有问题而抛异常**，失败一律体现在 `record["ok"] == False`。
-- 目标目录不存在会自动创建。写入是"先写临时文件再改名"，不会留下半个 PPTX。
-- **一个 `Converter` 不要多线程并发调用**（底层库是否线程安全没有验证过）：每个工作进程建一个，或者加锁串行。
-  要并发就开多个进程，每个进程约 200 MB 内存。
+- 已有 SVG 文本时用 `converter.convert_text(svg_text, Path("out/figure.pptx"), name="figure")`，其余同上。
+- `Converter(ConverterConfig(pixels_per_unit=3.0, jpeg_quality=90, max_svg_bytes=256 * 1024 * 1024))`：三项都有默认值，可只改需要的。
+- `convert_file()` / `convert_text()` **不会因为输入有问题而抛异常**，失败一律体现在 `result.ok == False`，原因在 `result.error_code`。
+- 目标目录不存在会自动创建。写入是"先写临时文件再改名"，不会留下半个 PPTX；转换失败时已有的目标文件保持原样。
+- 同一个 `Converter` 可以在多个线程间共享，但内部加锁，转换是**一个接一个**跑的。要真并发就开多个进程。
+- `result.to_record()` 得到一个扁平、可 JSON 序列化的字典（命令行写进 `pptx_records.jsonl` 的就是它）。
 
 **方式 B：命令行（批处理，或不想在服务进程里加载这些库）**
 
 ```bash
-.venv/bin/python svg_to_pptx.py OUT_DIR SVG文件或目录 [更多...] [--force] [--pixels-per-unit 3]
+.venv/bin/svgpptx OUT_DIR SVG文件或目录 [更多...] [--force] [--pixels-per-unit 3] [--max-svg-mb 256]
 ```
 
-- 输出：`OUT_DIR/pptx/<SVG 文件名>.pptx`，并向 `OUT_DIR/pptx_records.jsonl` **追加**一行记录（重转同一文件会有多行，取最后一行）。
+- 输出：`OUT_DIR/pptx/<SVG 文件名去掉扩展名>.pptx`，并向 `OUT_DIR/pptx_records.jsonl` **追加**一行记录（重转同一文件会有多行，取最后一行）。
+- 给目录时只取该目录下的 `*.svg`，不递归；不是 SVG 文件或目录的参数会被跳过并给出警告。
 - 已存在的 `<name>.pptx` 会跳过，`--force` 覆盖。
-- 退出码：全部成功为 `0`，**只要有一个文件失败就是 `1`**（其余文件照常转完）。
-- 每次启动有约 1–2 秒的固定开销（加载库 + 自检）。
+- 退出码：`0` 全部成功；`1` 至少有一个文件失败（其余文件照常转完）；`2` 一个 SVG 文件都没找到。
+- 每次启动有固定开销（加载库 + 转一张自检 SVG）。
 - 同名文件会互相覆盖：不同来源的同名 SVG 要用不同的 `OUT_DIR`。
 
-### 5. 记录字段（两种方式返回的是同一份）
+### 5. 结果字段（两种方式是同一份）
 
-后端只需要关心这几个：
+`ConversionResult` 的字段，`to_record()` 的键与之同名（`error_code` 与 `warnings` 在记录里是字符串）：
 
 | 字段 | 含义 | 建议处理 |
 |---|---|---|
-| `ok` | 是否转换成功 | `false` 时向用户报错，不提供下载 |
-| `error` | 失败原因（仅失败时有） | 记日志。常见值见下 |
-| `xml_recovered` | SVG 不是合法 XML，按容错规则解析的 | `true` 时结果通常是完整的，但建议记日志或提示"建议核对" |
-| `images_external_dropped` | 被去掉的非内嵌图片数 | 大于 0 说明画面会缺图，建议记日志 |
-| `seconds`、`pptx_bytes` | 耗时、产物大小 | 监控用 |
-| `shapes`、`pictures`、`text_shapes` | 产物里的形状 / 图片 / 文本框数量 | 监控用 |
+| `ok` | 是否转换成功 | `False` 时向用户报错，不提供下载 |
+| `error_code` / `error_message` | 失败原因（仅失败时有）；`error_code` 取值见下 | 记日志；按 `error_code` 给用户提示 |
+| `warnings` | 成功但值得提示的事，取值见下 | 非空时建议记日志或提示"建议核对" |
+| `name`、`source`、`target` | 文件名（不含扩展名）、输入路径（`convert_text` 时为空）、输出路径 | |
+| `seconds` | 耗时 | 监控用 |
+| `stats`（记录里直接展开为同级的键） | 产物大小与各项改写 / 修复的命中次数 | 监控；排查画面问题时才用得上 |
 
-其余字段（`images_cropped`、`line_ends_fixed`、`texts_rotated` 等）是各项修复的命中次数，排查画面问题时才用得上。
+`stats` 里的键：`svg_bytes`、`prepared_bytes`、`pptx_bytes`；`shapes`、`pictures`、`text_shapes`（产物里的形状 / 图片 / 文本框数量）；
+`images`、`images_cropped`、`images_shrunk`、`image_uses_inlined`、`images_baked`、`images_external_dropped`、`images_unreadable`；
+`css_styled`、`markers_inherited`、`texts_split`、`texts_rotation_tagged`、`script_runs_marked`、`xml_recovered`、`root_rels_added`；
+`line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`。
 
-常见 `error`：
+`error_code`（`svgpptx.ErrorCode`）：
 
-| `error` 里的内容 | 原因 |
+| 取值 | 原因 |
 |---|---|
-| `the SVG has nothing to draw` | 空文件、被截断的 SVG、根本不是 SVG |
-| `SVG could not be parsed even leniently` | 内容完全不是 XML |
-| `FileNotFoundError` / `UnicodeDecodeError` | 路径不对 / 文件不是 UTF-8 |
+| `input_not_found` | 文件不存在或读不了（命令行传入不存在的路径会在收集阶段被跳过，不会走到这里） |
+| `input_too_large` | 超过 `max_svg_bytes`（命令行 `--max-svg-mb`，默认 256 MiB） |
+| `not_utf8` | 文件不是 UTF-8 文本 |
+| `invalid_svg` | 内容不是 SVG 文档（容错解析也解析不出 `<svg>` 根） |
+| `empty_svg` | 没有可画的东西：空文件、被截断的 SVG、只有定义 |
+| `output_not_writable` | 目标目录建不出来或写不进去 |
+| `conversion_failed` | 转换过程本身出错，详见 `error_message` |
+
+`warnings`（`svgpptx.ConversionWarning`）：
+
+| 取值 | 含义 |
+|---|---|
+| `xml_recovered` | SVG 不是合法 XML，按容错规则解析的；结果通常是完整的，但建议核对 |
+| `external_images_dropped` | 有按路径 / URL 引用（非内嵌）的图片被去掉，画面会缺图 |
+| `unreadable_bitmaps` | 有内嵌位图的数据已损坏 |
 
 ### 6. 输入要求
 
-- UTF-8 编码的 SVG，每个 SVG 生成一页幻灯片，页面比例取 SVG 的 `viewBox`。
-- 位图必须以 base64 内嵌（`data:image/...;base64,`）。指向路径、`file://`、`http://` 的图片会被**直接去掉**（记录里 `images_external_dropped` 计数）。
-- 文件大小没有硬限制（内嵌位图会先被降采样），实测到 45 MB。
+- UTF-8 编码的 SVG（带 BOM 也可），每个 SVG 生成一页幻灯片，页面比例取 SVG 的 `viewBox`。
+- 位图必须以 base64 内嵌（`data:image/...;base64,`）。指向路径、`file://`、`http://` 的图片会被**直接去掉**（`stats` 里 `images_external_dropped` 计数，同时出 `external_images_dropped` 警告）。
+- 文件大小上限默认 256 MiB（内嵌位图会先被降采样）。
 
 ## 上线前要知道的
 
-- **没有在真 PowerPoint 里打开验证过。** 50 张测试图都是在 LibreOffice 里核对的。上线前请用 PowerPoint（以及学生常用的 WPS）各打开几张确认。
+- **没有在真 PowerPoint 里打开验证过。** 目前所有核对都是在 LibreOffice 里做的。上线前请用 PowerPoint（以及学生常用的 WPS）各打开几张确认。
 - **许可证：svg2ooxml 是 AGPL-3.0。** 作为网络服务提供给用户时，要能向使用者提供本服务的对应源码（含本目录的改动）；不方便公开就需要购买它的商业授权。
 - **字体**：SVG 里用的网络字体（Open Sans、Tinos、Playfair Display 等）在没装这些字体的电脑上会被替换，字宽会有出入。
-- **输入来自不可信用户时**：外部实体不会被解析，非内嵌的图片引用在转换前就被去掉（底层库否则会把服务器本地的图片文件读进产物），这两点实测过。上传大小和单次转换的超时（建议 60 秒）请在接入层自己限制。
+- **输入来自不可信用户时**：解析 XML 时不解析外部实体、不联网；非内嵌的图片引用在转换前就被去掉（底层库否则会把服务器本地的图片文件读进产物）。
+  上传大小请在接入层自己限制（包内 `max_svg_bytes` 只是兜底），单次转换的超时（建议 60 秒）包里没有，也要接入层自己加。
 
 ## 人工核对（可选）
 
 ```bash
 # 用 LibreOffice 渲染 OUT_DIR/pptx/*.pptx，并和 OUT_DIR/render/ 或 OUT_DIR/preview/ 里的同名参考图并排
-.venv/bin/python render_check.py OUT_DIR      # 结果在 OUT_DIR/pptx_compare/
+.venv/bin/svgpptx-check OUT_DIR      # 结果在 OUT_DIR/pptx_compare/，相似度在 OUT_DIR/pptx_render_scores.jsonl
 ```
 
-## 转换前的改写（`svg_prepare.py` 按下表顺序调用）
+可选参数：`--reference-dirs`（参考图所在的子目录，默认 `render preview`）、`--timeout`（LibreOffice 允许的秒数，默认 900）。
+相似度只能发现大面积损坏，**不能代替看图**。需要 `soffice`。
+
+## 转换前的改写（`svgpptx/prepare.py` 的 `prepare_svg()` 按下表顺序调用）
 
 | 模块 | 改写 | 原因（svg2ooxml 0.8.2 的行为） |
 |---|---|---|
-| `svg_lenient` | 非法 XML 按浏览器的 HTML5 规则容错解析（记录里 `xml_recovered: true`） | 模型写的 SVG 偶有 `&times;`、漏引号、标签不配对；libxml2 的容错会丢掉出错点之后的半张图 |
-| `svg_css` | `<style>` 规则和 `style` 属性按层叠规则写成普通属性；字重 600 写成 700 | 通过 CSS 给的 `text-anchor` 被忽略、父级 `font-size` 压过 tspan 自己的；600 不算粗体 |
-| `svg_text` | 按 SVG 规则折叠文字里的空白 | 源码换行缩进时，行内片段后的空格被吃掉（"Reasoning:Let"） |
-| `svg_tspans` | 把继承来的 `text-anchor` 写到每个 `<text>` 上 | 只认写在 `<text>` 自身上的 |
-| `svg_bitmaps` | 位图按矩形 `clip-path` 裁好；按 `preserveAspectRatio`（meet/slice 及各种对齐）裁切或缩框 | "裁剪 + 外层缩放"的位置算错；`preserveAspectRatio` 被忽略，直接拉伸 |
-| `svg_bitmaps` | 位图降采样到"每个显示单位 3 像素"（`--pixels-per-unit`） | 拒收超过 20MB 的 SVG |
-| `svg_bitmaps` | 展开引用位图的 `<use>` | 通过 `<use>` 摆放的位图被丢掉 |
-| `svg_bitmaps` | 旋转/斜切的位图把变换烤进像素（透明底） | 被拉伸进包围盒；PPT 的图片本身不支持斜切 |
-| `svg_markers` | 把继承来的 `marker-*` 写到每条线上；给每条带箭头的线一个唯一 `<title>` | 写在 `<g>` 上的箭头全部丢失；`<title>` 会被带到线和它的箭头轮廓上，后处理靠它认领轮廓 |
-| `svg_text` | `<tspan x dy>` 分行的文字拆成每行一个 `<text>`（行内可带样式片段） | 多行文字放错位置 |
-| `svg_tspans` | 嵌套 tspan 展平；`dx` 间距换成空格 | 公式一类的嵌套/位移片段丢失或跑位 |
-| `svg_text` | 上下标（`dy` / `baseline-shift`）去掉位移，用私有字符做记号 | 带 `dy` 的片段被拆成独立文本框并丢掉对齐 |
-| `svg_text` | 旋转文字改为"正放在锚点处"，角度记在 `<title>` 里 | 旋转丢失；旋转写在 `<text>` 上时还会把各片段的样式压平 |
+| `lenient` | 非法 XML 按浏览器的 HTML5 规则容错解析（记录里 `xml_recovered: true`） | 模型写的 SVG 偶有 `&times;`、漏引号、标签不配对；libxml2 的容错会丢掉出错点之后的半张图 |
+| `css` | `<style>` 规则和 `style` 属性按层叠规则写成普通属性；字重 600 写成 700 | 通过 CSS 给的 `text-anchor` 被忽略、父级 `font-size` 压过 tspan 自己的；600 不算粗体 |
+| `text` | 按 SVG 规则折叠文字里的空白 | 源码换行缩进时，行内片段后的空格被吃掉（"Reasoning:Let"） |
+| `tspans` | 把继承来的 `text-anchor` 写到每个 `<text>` 上 | 只认写在 `<text>` 自身上的 |
+| `bitmaps` | 位图按矩形 `clip-path` 裁好；按 `preserveAspectRatio`（meet/slice 及各种对齐）裁切或缩框 | "裁剪 + 外层缩放"的位置算错；`preserveAspectRatio` 被忽略，直接拉伸 |
+| `bitmaps` | 位图降采样到"每个显示单位 3 像素"（`--pixels-per-unit`） | 拒收超过 20MB 的 SVG |
+| `bitmaps` | 展开引用位图的 `<use>` | 通过 `<use>` 摆放的位图被丢掉 |
+| `bitmaps` | 旋转/斜切的位图把变换烤进像素（透明底） | 被拉伸进包围盒；PPT 的图片本身不支持斜切 |
+| `markers` | 把继承来的 `marker-*` 写到每条线上；给每条带箭头的线一个唯一 `<title>` | 写在 `<g>` 上的箭头全部丢失；`<title>` 会被带到线和它的箭头轮廓上，后处理靠它认领轮廓 |
+| `text` | `<tspan x dy>` 分行的文字拆成每行一个 `<text>`（行内可带样式片段） | 多行文字放错位置 |
+| `tspans` | 嵌套 tspan 展平；`dx` 间距换成空格 | 公式一类的嵌套/位移片段丢失或跑位 |
+| `text` | 上下标（`dy` / `baseline-shift`）去掉位移，用私有字符做记号 | 带 `dy` 的片段被拆成独立文本框并丢掉对齐 |
+| `text` | 旋转文字改为"正放在锚点处"，角度记在 `<title>` 里 | 旋转丢失；旋转写在 `<text>` 上时还会把各片段的样式压平 |
 
-## 转换后的修复（`pptx_package.py` → `pptx_slide_fixes.py`、`pptx_text_fixes.py`）
+## 转换后的修复（`package.py` 的 `repair_package()` → `slide_fixes.py`、`text_fixes.py`）
 
 箭头和渐变几项由启动时转一张自检 SVG 决定，svg2ooxml 以后修好了会自动停用。
 
@@ -155,9 +178,8 @@ else:
 
 ## 核对方式与现状
 
-- 50 张现有 SVG 全部转换成功，逐张对照过 LibreOffice 渲染图。`render_check.py` 的相似度只能发现大面积损坏，**不能代替看图**。
 - **没有在真 PowerPoint 里打开验证过**，核对只在 LibreOffice 里做。
 - 字体：SVG 用的网络字体（Open Sans、Tinos、Playfair Display 等）在没装这些字体的电脑上会被替换，字宽会有出入。
-- PPT 表达不了的东西做了近似：上标里的上标压成一层；同时带上下标的符号按先后排开；
-  对角线性渐变在非正方形上角度可能略有出入；`marker-mid` 的轮廓原样保留为独立形状。
+- 每项特性"做到什么程度、怎么验证、哪些是已知近似"不在本文里列举，统一记在特性表 `acceptance/features.toml`
+  （由后续任务创建，目前尚不存在），验收阈值见已冻结的 `acceptance/thresholds.toml`。
 - 上游 SVG 自身的问题不在本工具范围：内嵌位图 base64 损坏、模型把图画错等。
