@@ -15,13 +15,16 @@ from lxml import etree
 
 from .bitmaps import BitmapConfig, BitmapStats, rewrite_bitmaps
 from .css import inline_css, normalise_font_weights
-from .canvas import NothingToDrawError, normalise_canvas
-from .complexity import TooComplexError, check_complexity, limit_dashes
+from .canvas import normalise_canvas
+from .complexity import check_drawn, check_references
+from .complexity import check_structure as check_complexity
 from .css_geometry import apply_css_geometry
+from .dashes import limit_dashes
 from .external_resources import drop_external_resources
 from .lenient import parse_svg
+from .limits import DEFAULT_LIMITS, Limits
 from .numbers import sanitise_numbers
-from .nesting import MAX_PARSE_DEPTH, NestingTooDeepError, check_limits, check_text_depth, collapse_wrappers, depth_of
+from .nesting import NestingTooDeepError, check_limits, check_text_depth, collapse_wrappers, depth_of, split_wide_groups
 from .markers import inherit_markers, tag_marked_lines
 from .rounded_rects import rounded_rects_to_paths
 from .shape_rules import apply_shape_rules
@@ -76,28 +79,29 @@ class PrepareStats:
     external_dropped: int = 0     # web fonts and @import rules removed (svg2ooxml would fetch them; see ``external_resources``)
 
 
-def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
+def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMITS) -> Tuple[str, PrepareStats]:
     """Rewrite an SVG for conversion.
 
     Args:
         svg_text: The SVG document.
         cfg: Bitmap rewriting settings.
+        limits: The bounds on what a document may ask for.
 
     Returns:
         The rewritten SVG (the input text itself when nothing changed) and statistics.
 
     Raises:
         InvalidSvgError: When the input is not an SVG document.
-        TooComplexError: When the document has too many shapes (see ``complexity``).
+        TooComplexError: When the document asks for too much work (see ``complexity``).
         NothingToDrawError: When the canvas has zero width or height.
         NestingTooDeepError: When the nesting is too deep to convert (see ``nesting``).
     """
     before = len(svg_text.encode("utf-8"))
     root, recovered = parse_svg(svg_text)
-    if depth_of(root) > MAX_PARSE_DEPTH:
-        raise NestingTooDeepError(f"the SVG nests more than {MAX_PARSE_DEPTH} elements deep")
-    check_text_depth(root)  # the tspan walkers below recurse
-    check_complexity(root)  # before any pass that is not linear
+    if depth_of(root) > limits.max_parse_depth:
+        raise NestingTooDeepError(f"the SVG nests more than {limits.max_parse_depth} elements deep")
+    check_text_depth(root, limits)  # the tspan walkers below recurse
+    check_complexity(root, limits)  # before any pass that is not linear
     external = drop_external_resources(root)  # first: nothing below may see a reference the converter would fetch
     as_written, failed_first = run_detectors(root)  # before any rewrite: constructs a later step removes are still seen
     styled = inline_css(root)  # first: everything below reads plain attributes
@@ -107,7 +111,8 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     if unsupported:
         logger.warning("unsupported SVG features: %s", ", ".join(unsupported))
     sanitised = sanitise_numbers(root)  # after the CSS: style declarations are attributes now; before everything that reads numbers
-    uses = inline_text_uses(root)  # before anything reads a text: a text drawn through <use> is an ordinary text from here on
+    check_references(root, limits)  # after the CSS (a clip-path may come from a style sheet) and the caps on filter numbers
+    uses = inline_text_uses(root, limits)  # before anything reads a text: a text drawn through <use> is an ordinary text from here on
     uses += bend_text_paths(root) + straighten_text_paths(root)  # a text on a path is a rotated text from here on
     styles = normalise_text_styles(root)  # font sizes in px first: an em position needs them
     uses += styles.removed + styles.rewritten + styles.transformed
@@ -115,7 +120,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     canvas = normalise_canvas(root)
     geometry = apply_css_geometry(root)  # CSS geometry properties become attributes, before the shape rules read them
     shapes = apply_shape_rules(root)
-    dashes = limit_dashes(root)  # after the path data is normalised, before svg2ooxml expands the dashes
+    dashes = limit_dashes(root, limits)  # after the path data is normalised, before svg2ooxml expands the dashes
     transforms = normalise_transforms(root)
     elliptical = rounded_rects_to_paths(root)  # needs the final transforms
     styled += normalise_font_weights(root) + uses
@@ -134,11 +139,13 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     scripts = baselines.runs_shifted
     rotated = tag_rotated_texts(root)  # after splitting, so every line carries its own anchor
     encoded = encode_texts(root)  # after every text rewrite: what svg2ooxml loses is written into the characters
-    collapsed = collapse_wrappers(root)  # last: every step above read the groups as written
-    check_limits(root)
+    collapsed = collapse_wrappers(root, limits)  # last: every step above read the groups as written
+    check_drawn(root, limits)  # every piece of text is a shape of its own by now
+    chunked = split_wide_groups(root, limits)
+    check_limits(root, limits)
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
             or baselines.rewritten or shapes.removed or transforms.changed or elliptical or external.total or collapsed or encoded.texts_marked
-            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled):
+            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or chunked):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
                                                    unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0
     text = etree.tostring(root, encoding="unicode")

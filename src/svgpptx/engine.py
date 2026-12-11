@@ -121,7 +121,7 @@ class Engine:
         if not svg_text.strip():
             raise Failure(ErrorCode.EMPTY_SVG, "the SVG is empty")
         try:
-            prepared, stats = prepare_svg(svg_text, self._bitmaps)
+            prepared, stats = prepare_svg(svg_text, self._bitmaps, self._config.limits)
         except tuple(kind for kind, _ in REFUSALS) as error:
             code = next(code for kind, code in REFUSALS if isinstance(error, kind))
             raise Failure(code, str(error)) from error

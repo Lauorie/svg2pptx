@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Mapping, Optional
 
+from .limits import Limits
+
 
 @dataclass(frozen=True)
 class IsolationConfig:
@@ -37,8 +39,9 @@ class ConverterConfig:
 
     pixels_per_unit: float = 3.0   # embedded bitmap pixels kept per SVG user unit of display size
     jpeg_quality: int = 90         # quality of re-encoded JPEG bitmaps
-    max_svg_bytes: int = 256 * 1024 * 1024  # larger inputs are refused
+    max_svg_bytes: int = 64 * 1024 * 1024  # larger inputs are refused unread (the largest development file is 44.9 MB of bitmaps)
     isolation: IsolationConfig = field(default_factory=IsolationConfig)
+    limits: Limits = field(default_factory=Limits)   # what a document may ask for (see ``limits``)
 
     def to_json(self) -> Dict[str, Any]:
         """The settings as plain JSON-able values."""
@@ -49,4 +52,5 @@ class ConverterConfig:
         """The settings ``to_json`` wrote."""
         plain = dict(values)
         isolation = IsolationConfig(**plain.pop("isolation"))
-        return cls(isolation=isolation, **plain)
+        limits = Limits(**plain.pop("limits"))
+        return cls(isolation=isolation, limits=limits, **plain)

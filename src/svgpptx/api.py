@@ -20,16 +20,18 @@ import time
 import weakref
 from pathlib import Path
 from types import MappingProxyType, TracebackType
-from typing import Any, Dict, Optional, Type
+from typing import Any, Dict, Iterable, Optional, Type
 
 from .config import ConverterConfig, IsolationConfig
 from .engine import Engine, side_files
 from .isolation import IsolationUnavailableError, WorkerPool
+from .limits import Limits
+from .precheck import markup_bytes, read_chunks
 from .results import ConversionResult, ConversionWarning, ErrorCode, Failure
 from .slide_fixes import ConverterQuirks
 
 __all__ = ["ConversionResult", "ConversionWarning", "Converter", "ConverterConfig", "ErrorCode", "IsolationConfig",
-           "IsolationUnavailableError"]
+           "IsolationUnavailableError", "Limits"]
 logger = logging.getLogger(__name__)
 
 
@@ -83,6 +85,7 @@ class Converter:
         try:
             try:
                 self._check_size(svg.stat().st_size)
+                self._check_markup(read_chunks(svg))
                 data = svg.read_bytes() if self._pool is None else None
             except OSError as error:
                 raise Failure(ErrorCode.INPUT_NOT_FOUND, f"cannot read {svg}: {error}") from error
@@ -101,6 +104,7 @@ class Converter:
             except UnicodeEncodeError as error:
                 raise Failure(ErrorCode.NOT_UTF8, f"the SVG text cannot be written as UTF-8: {error}") from error
             self._check_size(len(data))
+            self._check_markup((data,))
         except Failure as failure:
             return self._failed(label, None, target, started, failure.outcome())
         return self._run(data, None, target, label, None, started)
@@ -108,6 +112,13 @@ class Converter:
     def _check_size(self, size: int) -> None:
         if size > self._config.max_svg_bytes:
             raise Failure(ErrorCode.INPUT_TOO_LARGE, f"the SVG is {size} bytes, over the limit of {self._config.max_svg_bytes}")
+
+    def _check_markup(self, chunks: Iterable[bytes]) -> None:
+        """Refuse a document with more markup than any drawing needs, before anything parses it (``precheck``)."""
+        limit = self._config.limits.max_markup_bytes
+        if markup_bytes(chunks, limit) > limit:
+            raise Failure(ErrorCode.INPUT_TOO_LARGE, f"the SVG has more than {limit} bytes of markup (not counting embedded "
+                                                     "data: URIs); no drawing needs that much")
 
     def _failed(self, name: str, source: Optional[str], target: Path, started: float, outcome: Dict[str, Any]) -> ConversionResult:
         code = ErrorCode(outcome["code"])

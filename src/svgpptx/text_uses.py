@@ -4,6 +4,9 @@ svg2ooxml instantiates a ``<use>`` itself, but for text it drops the ``x``/``y``
 a text comes out without the text. A ``<use x y transform>`` is by definition a group with ``transform`` followed by
 ``translate(x, y)`` around a copy of its target, so that group is written here for every use whose target is a text
 or holds one; the converter then sees ordinary texts. Everything else stays a ``<use>``.
+
+The copies are bounded (``Limits.max_inlined_elements``): a chain of a thousand groups that each use the one before
+is a megabyte of copies from a 40 KB file. What is over the bound stays a ``<use>`` and is judged as one.
 """
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ from lxml import etree
 
 from .geometry import XLINK_HREF, tag
 from .lengths import fmt_number, to_user_units
+from .limits import DEFAULT_LIMITS, Limits
 
 logger = logging.getLogger(__name__)
 MAX_ROUNDS = 8       # a use may point at a group whose own uses point at texts
@@ -63,13 +67,13 @@ def _instance(use: etree._Element, target: etree._Element) -> Optional[etree._El
     return group
 
 
-def inline_text_uses(root: etree._Element) -> int:
+def inline_text_uses(root: etree._Element, limits: Limits = DEFAULT_LIMITS) -> int:
     """Replace every ``<use>`` of a text, or of a group that holds text, by a group around a copy of the target.
 
     Returns:
         The number of uses replaced.
     """
-    replaced = 0
+    replaced = copied = 0
     for _ in range(MAX_ROUNDS):
         targets = {node.get("id"): node for node in root.iter() if isinstance(node.tag, str) and node.get("id")}
         changed = 0
@@ -84,6 +88,11 @@ def inline_text_uses(root: etree._Element) -> int:
                 continue
             if replaced + changed >= MAX_COPIES:
                 logger.warning("more than %d texts drawn through <use>: the rest is left to the converter", MAX_COPIES)
+                return replaced + changed
+            copied += sum(1 for _ in target.iter())
+            if copied > limits.max_inlined_elements:
+                logger.warning("texts drawn through <use> need more than %d copied elements: the rest is left to the converter",
+                               limits.max_inlined_elements)
                 return replaced + changed
             group = _instance(use, target)
             if group is None:
