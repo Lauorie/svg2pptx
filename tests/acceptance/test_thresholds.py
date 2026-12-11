@@ -69,8 +69,10 @@ def test_missing_key_rejected(tmp_path: Path) -> None:
 
 
 def test_missing_section_rejected(tmp_path: Path) -> None:
-    p = _write(tmp_path, _text().replace("[robustness]", "[robustness_x]"))
-    with pytest.raises(ValueError, match="robustness"):
+    text = re.sub(r"^\[robustness\]\n.*?(?=^\[performance\])", "", _text(), flags=re.M | re.S)
+    assert "[robustness]" not in text
+    p = _write(tmp_path, text)
+    with pytest.raises(ValueError, match=r"missing section: \[robustness\]"):
         load_thresholds(p)
 
 
