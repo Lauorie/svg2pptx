@@ -36,7 +36,7 @@ class Limits:
     max_parse_depth: int = 2000        # elements; lxml itself stops at 2048; largest 5
     max_depth: int = 200               # elements left after merging wrappers; svg2ooxml drops content from about 255 on
     keep_group_depth: int = 12         # groups nested this deep or less stay PowerPoint groups when the work allows; largest 4
-    max_nesting_work: int = 2 ** 21    # shapes and groups, each times 2**(groups around it); largest 7,352 (285x); 1 s
+    max_nesting_work: int = 2 ** 17    # shapes and groups, each times 2**(groups around it); largest 7,352 (17.8x); 0.1 to 3 s by kind of shape
     # svg2ooxml compares every pair of shapes in a group: more than ``max_siblings`` are put into groups of ``sibling_chunk``
     max_siblings: int = 1000           # largest group of the development files: 782 shapes
     sibling_chunk: int = 250           # 3,990 shapes in one group take 10 s, in groups of 250 they take 2.3 s

@@ -6,6 +6,7 @@ path data; and treats a single length that overflows (``x="1e309"``) as enormous
 """
 from __future__ import annotations
 
+import re
 import zipfile
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
@@ -53,6 +54,8 @@ TEMPLATES = {
     "marker.size": "<defs><marker id='m' markerWidth='{v}' markerHeight='4'><rect width='4' height='4'/></marker></defs><path d='M10 10 L50 50' stroke='red' marker-end='url(#m)'/>",
     "filter.blur": "<defs><filter id='f'><feGaussianBlur stdDeviation='{v}'/></filter></defs><rect width='50' height='50' filter='url(#f)'/>",
 }
+# an invalid CSS declaration is dropped by the cascade and an invalid gradientTransform is ignored: silently, as in Chromium
+LENIENT_FOR_WORDS = frozenset(("css.transform", "gradient.transform"))
 DEFINED = {ErrorCode.EMPTY_SVG}  # "nothing to draw" is the answer for a shape that is not drawn
 
 
@@ -64,13 +67,28 @@ def document(body: str, root: str = "viewBox='0 0 100 100'") -> str:
     return f"<svg xmlns='{NS}' xmlns:xlink='http://www.w3.org/1999/xlink' {root}>{body}</svg>"
 
 
+SENTINEL = "<rect x='61' y='67' width='13' height='11' fill='#123456'/>"   # drawn after the hostile element in every document
+SENTINEL_FRAME = (61.0, 67.0, 13.0, 11.0)
+NOT_A_NUMBER = re.compile(r"[\"\s>](?:-?nan|-?inf(?:inity)?)[\"\s<]", re.IGNORECASE)
+
+
 @pytest.mark.parametrize("token", TOKENS)
 @pytest.mark.parametrize("name", sorted(TEMPLATES))
 def test_a_hostile_number_ends_in_a_defined_result_and_a_valid_package(name: str, token: str, converter: Converter, tmp_path: Path) -> None:
-    result = convert_to(converter, tmp_path, document(TEMPLATES[name].format(v=token)))
-    assert result.ok or result.error_code in DEFINED, (result.error_code, result.error_message)
-    if result.ok:
-        assert validate(tmp_path / "out.pptx") == []
+    """Whatever the number, the rest of the drawing is converted: the shape after it arrives where it was drawn."""
+    result = convert_to(converter, tmp_path, document(TEMPLATES[name].format(v=token) + SENTINEL))
+    assert result.ok, (result.error_code, result.error_message)   # there is always the sentinel to draw
+    assert validate(tmp_path / "out.pptx") == []
+    assert frames(tmp_path).count(SENTINEL_FRAME) == 1
+    with zipfile.ZipFile(tmp_path / "out.pptx") as package:
+        slide = package.read("ppt/slides/slide1.xml").decode("utf-8")
+    assert NOT_A_NUMBER.search(slide) is None
+    fills = [node.get("val") for node in etree.fromstring(slide.encode("utf-8")).iter(f"{A}srgbClr")]
+    assert "123456" in fills
+    if token in ("NaN", "inf", "-inf") and name not in LENIENT_FOR_WORDS:
+        counted = sum(result.stats[key] for key in ("numbers_invalid", "numbers_clamped", "shapes_invalid", "shapes_removed", "paths_truncated",
+                                                    "transforms_ignored"))
+        assert counted >= 1 or ConversionWarning.INVALID_GEOMETRY in result.warnings, "a number that is no number is reported"
 
 
 @pytest.mark.parametrize("token", TOKENS)

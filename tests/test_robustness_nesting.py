@@ -10,14 +10,14 @@ import math
 import time
 import zipfile
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 import pytest
 from lxml import etree
 
 from conftest import A, P, shapes, slide_root
 from features.shapegeom import frame_px
-from svgpptx import ConversionResult, Converter, ErrorCode
+from svgpptx import ConversionResult, Converter, ConverterConfig, ErrorCode, IsolationConfig
 from svgpptx.lenient import parse_svg
 from svgpptx.nesting import NestingTooDeepError
 
@@ -25,6 +25,15 @@ NS = "http://www.w3.org/2000/svg"
 RECT = '<rect x="20" y="30" width="10" height="5" fill="red"/>'
 CLIP = '<defs><clipPath id="c"><rect x="22" y="30" width="4" height="5"/></clipPath></defs>'
 BUDGET = 8.0  # seconds; a depth-24 chain took 26 s before the fix
+THREE = RECT + '<circle cx="60" cy="40" r="4" fill="blue"/><rect x="70" y="60" width="8" height="6" fill="green"/>'
+THREE_BOXES = [(20.0, 30.0, 10.0, 5.0), (56.0, 36.0, 8.0, 8.0), (70.0, 60.0, 8.0, 6.0)]
+
+
+@pytest.fixture(scope="module")
+def converter() -> Iterator[Converter]:
+    """A converter that gives up after ``BUDGET`` seconds: a cost that grows again fails these tests by assertion, not by hanging."""
+    with Converter(ConverterConfig(isolation=IsolationConfig(workers=1, deadline_seconds=BUDGET))) as bounded:
+        yield bounded
 
 
 def document(opening: str, closing: str, depth: int, leaf: str = RECT, defs: str = "") -> str:
@@ -66,12 +75,42 @@ KINDS = {
 @pytest.mark.parametrize("kind", sorted(KINDS))
 def test_every_depth_ends_in_a_result_in_time(kind: str, depth: int, converter: Converter, tmp_path: Path) -> None:
     result, seconds = run(converter, tmp_path, document(*KINDS[kind], depth))
-    assert seconds < BUDGET
+    assert seconds < BUDGET and result.error_code is not ErrorCode.TIMEOUT
     assert result.ok or result.error_code is ErrorCode.NESTING_TOO_DEEP, (result.error_code, result.error_message)
     if depth <= 30:
         assert result.ok
     if kind in ("plain", "transform", "opacity") and depth <= 1000:
         assert result.ok and len(shapes(slide(tmp_path))) == 1  # wrapper groups are collapsed, not refused
+
+
+@pytest.mark.parametrize("depth", [10, 30, 100, 1000])
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_every_depth_around_several_leaves_ends_in_a_result_in_time(kind: str, depth: int, converter: Converter, tmp_path: Path) -> None:
+    """The work doubles per group for every leaf: one leaf under a chain is the cheapest case, so several are tried too."""
+    result, seconds = run(converter, tmp_path, document(*KINDS[kind], depth, THREE))
+    assert seconds < BUDGET and result.error_code is not ErrorCode.TIMEOUT
+    assert result.ok or result.error_code is ErrorCode.NESTING_TOO_DEEP, (result.error_code, result.error_message)
+    if depth <= 10:
+        assert result.ok
+    if kind in ("plain", "transform"):
+        assert result.ok, (result.error_code, result.error_message)  # wrappers that carry nothing or a transform are merged at any depth
+        shift = depth * 0.001 if kind == "transform" else 0.0
+        assert boxes(slide(tmp_path)) == [pytest.approx((x + shift, y, w, h), abs=0.01) for x, y, w, h in THREE_BOXES]
+    elif result.ok:
+        assert len(shapes(slide(tmp_path))) == 3
+
+
+def test_a_cost_that_grows_again_fails_by_assertion(tmp_path: Path) -> None:
+    """With the merging switched off (``keep_group_depth`` and the work budget out of reach) the same chain must end as ``timeout``.
+
+    This is what the tests above would see if the cost of nesting came back: a result within the deadline, not a hung test run.
+    """
+    from svgpptx import Limits  # noqa: PLC0415
+    unbounded = Limits(keep_group_depth=10 ** 6, max_nesting_work=2 ** 62, max_depth=10 ** 6)
+    config = ConverterConfig(limits=unbounded, isolation=IsolationConfig(workers=1, deadline_seconds=3.0))
+    with Converter(config) as unprotected:
+        result, seconds = run(unprotected, tmp_path, document('<g opacity="0.999">', "</g>", 26, THREE))
+    assert (result.ok, result.error_code) == (False, ErrorCode.TIMEOUT) and seconds < BUDGET
 
 
 @pytest.mark.parametrize("depth", [10, 30, 100, 1000, 5000])

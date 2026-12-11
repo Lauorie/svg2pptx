@@ -51,7 +51,7 @@ uv pip install -p .venv/bin/python -r requirements.lock -e .   # 先装锁定的
 from pathlib import Path
 from svgpptx import Converter
 
-converter = Converter()                         # 进程启动时建一次（会先转一张自检 SVG）
+converter = Converter()                         # 进程启动时建一次（启动转换子进程，各先转一张自检 SVG）
 result = converter.convert_file(Path("in/figure.svg"), Path("out/figure.pptx"))
 if result.ok:
     ...   # out/figure.pptx 已写好；result.warnings 里有需要提示用户的事
@@ -60,23 +60,48 @@ else:
 ```
 
 - 已有 SVG 文本时用 `converter.convert_text(svg_text, Path("out/figure.pptx"), name="figure")`，其余同上。
-- `Converter(ConverterConfig(pixels_per_unit=3.0, jpeg_quality=90, max_svg_bytes=256 * 1024 * 1024))`：三项都有默认值，可只改需要的。
+- `Converter(ConverterConfig(pixels_per_unit=3.0, jpeg_quality=90, max_svg_bytes=64 * 1024 * 1024, isolation=IsolationConfig(...)))`：各项都有默认值，可只改需要的。
 - `convert_file()` / `convert_text()` **不会因为输入有问题而抛异常**，失败一律体现在 `result.ok == False`，原因在 `result.error_code`。
 - 目标目录不存在会自动创建。写入是"先写临时文件再改名"，不会留下半个 PPTX；转换失败时已有的目标文件保持原样。
-- 同一个 `Converter` 可以在多个线程间共享，但内部加锁，转换是**一个接一个**跑的。要真并发就开多个进程。
+- **每次转换都在子进程里跑，带时间和内存上限**（见下一小节）。同一个 `Converter` 可以在多个线程间共享，同时进行的转换数等于子进程数（默认 2）。
+- 服务退出时调用 `converter.close()`（或 `with Converter() as converter:`）结束子进程、清掉它们的临时目录；不调用也会在解释器退出时自动清理，父进程被 `kill -9` 时子进程发现管道关闭后自行退出。
+- 用 gunicorn 等会 fork 的服务器时，**每个工作进程各建一个** `Converter`（fork 之后建）；在 fork 之前建好再继承下来的 `Converter` 会拒绝工作（`conversion_failed`，消息里写明原因）。
+
+**进程隔离与资源上限（`IsolationConfig`，默认开启）**
+
+学生上传的一张坏图或恶意构造的 SVG 不能让服务卡住、吃光内存或拖慢别人。图元个数之类的检查（见 `too_complex`）只能挡住已知的形状，所以真正的保证是：
+转换在预先启动的子进程（`python -m svgpptx.worker`）里进行，超时或超内存就连进程一起杀掉，调用方拿到明确的错误码，原位立即补上一个新的子进程。
+
+| 设置 | 默认 | 含义 |
+|---|---|---|
+| `workers` | 2 | 子进程个数，也就是同时进行的转换数。每个空闲子进程常驻约 70–160 MB |
+| `deadline_seconds` | 30 | 单次转换的墙钟时间上限，超过即杀，返回 `timeout`。开发集 50 个文件里最慢的 2.6 秒（余量 11 倍） |
+| `memory_bytes` | 2 GiB | 单次转换的内存上限，超过即杀，返回 `out_of_memory`。开发集里最吃内存的文件（45 MB 的 SVG）峰值 256 MB，同一子进程连续转完全部文件后 310 MB（余量 6.5 倍） |
+| `recycle_bytes` | 384 MiB | 转换结束后子进程仍占用超过这个数就换一个新的（防止长期运行后内存只涨不落） |
+| `enabled` | `True` | 设为 `False` 则在调用方进程内转换：**没有任何时间 / 内存上限**，一次只转一个，只用于调试和测试 |
+| `python` | `sys.executable` | 启动子进程用的解释器（uWSGI 等把 `sys.executable` 改掉的宿主需要显式指定） |
+
+- 时间：父进程等结果等到期限就 `SIGKILL` 子进程的整个进程组；子进程自己另设了一个 `期限 + 5 秒` 的闹钟（`SIGALRM` 的默认动作，不依赖 Python 解释器还能不能响应），父进程不在了也会结束。
+- 内存有两道：(1) 父进程每 50 ms 读一次 `/proc/<pid>/statm`，常驻内存（RSS）超过 `memory_bytes` 即杀；(2) 子进程在加载完库、转完自检图之后给自己设 `RLIMIT_DATA = 当时的数据段大小 + memory_bytes`，由内核即时强制，挡住 50 ms 内来不及看见的一次性大分配（此时库内分配失败，子进程报告 `out_of_memory` 后退出重建）。
+  没有用 `RLIMIT_AS`：svg2ooxml 及其依赖启动后就占着约 700 MB 从不触碰的地址空间（RSS 只有 68 MB），按地址空间设限要么误杀要么形同虚设。
+- 这些机制只在 Linux 上有（`/proc`、`resource`）。**限制加不上就直接报错**：平台不是 Linux、`setrlimit` 被拒绝、内核不对匿名内存执行 `RLIMIT_DATA`（4.7 之前）、子进程起不来，`Converter()` 都会抛 `IsolationUnavailableError`，不会悄悄退化成不设限。
+- 被杀之后不留东西：目标目录里的半成品（`.<名字>.<随机串>.partial.pptx` 及其附属文件）由父进程删除，子进程的私有临时目录（`$TMPDIR/svgpptx_worker_*`，它的 `TMPDIR` 指向这里）整个删除；每次转换结束后该目录也会被清空。
+- 子进程里的日志记录会原样转到父进程同名的 logger（`svgpptx.*`、`svg2ooxml.*`），库直接写到 stdout / stderr 的内容以 `WARNING` 记到 `svgpptx.isolation`。跨进程传递的只有 JSON（设置、任务、结果、日志），不反序列化任何对象。
+- 子进程异常退出（段错误等）返回 `conversion_failed`，消息里有退出状态和 stderr 的最后几行。
+- 正常文件的开销：开发集 50 个文件顺序转换，隔离前后 p50 0.28 s / 0.28 s，p95 1.43 s / 1.47 s；`Converter()` 构造约 0.5 秒（两个子进程并行预热）。
 - `result.to_record()` 得到一个扁平、可 JSON 序列化的字典（命令行写进 `pptx_records.jsonl` 的就是它）。
 
 **方式 B：命令行（批处理，或不想在服务进程里加载这些库）**
 
 ```bash
-.venv/bin/svgpptx OUT_DIR SVG文件或目录 [更多...] [--force] [--pixels-per-unit 3] [--max-svg-mb 256]
+.venv/bin/svgpptx OUT_DIR SVG文件或目录 [更多...] [--force] [--pixels-per-unit 3] [--max-svg-mb 64] [--timeout-seconds 30] [--memory-mb 2048]
 ```
 
 - 输出：`OUT_DIR/pptx/<SVG 文件名去掉扩展名>.pptx`，并向 `OUT_DIR/pptx_records.jsonl` **追加**一行记录（重转同一文件会有多行，取最后一行）。
 - 给目录时只取该目录下的 `*.svg`，不递归；不是 SVG 文件或目录的参数会被跳过并给出警告。
 - 已存在的 `<name>.pptx` 会跳过，`--force` 覆盖。
 - 退出码：`0` 全部成功；`1` 至少有一个文件失败（其余文件照常转完）；`2` 一个 SVG 文件都没找到。
-- 每次启动有固定开销（加载库 + 转一张自检 SVG）。
+- 每次启动有固定开销（加载库 + 转一张自检 SVG）。命令行同样在子进程里转换，`--timeout-seconds`（默认 30）与 `--memory-mb`（默认 2048）对应上面的两个上限。
 - 同名文件会互相覆盖：不同来源的同名 SVG 要用不同的 `OUT_DIR`。
 
 ### 5. 结果字段（两种方式是同一份）
@@ -96,21 +121,25 @@ else:
 `images`、`images_cropped`、`images_shrunk`、`image_uses_inlined`、`images_baked`、`images_external_dropped`、`images_unreadable`；
 `css_styled`、`markers_inherited`、`texts_split`、`texts_rotation_tagged`、`script_runs_marked`、`xml_recovered`、`root_rels_added`；
 `line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`、`text_runs_decoded`、`text_runs_planned`、`east_asian_runs`（文字修正，见下表）；
-几何改写（按浏览器的画法处理形状与路径）：`shapes_removed`（浏览器不会画的形状，如负宽高、零尺寸、`points` 含坏记号，转换前已删掉）、`paths_truncated`（路径数据中途出错，只画到出错前，与浏览器一致；这是输入有问题的信号，想提示用户时看这个键）、`geometry_rewritten`、`rects_as_paths`（非等比缩放下的圆角矩形改写为带椭圆弧的路径）、`transforms_rewritten`（CSS `transform` / `transform-origin` 等折算成一个矩阵）、`transforms_ignored`（写法无效而被忽略的 `transform` 属性）、`shapes_invalid`（`shapes_removed` 中因值无效而删的部分，不含合法的零尺寸）、`unsupported_check_errors`（出错的不支持特性检测器个数；检测器报错不会让转换失败，但对应特性可能漏报）。
+几何改写（按浏览器的画法处理形状与路径）：`shapes_removed`（浏览器不会画的形状，如负宽高、零尺寸、`points` 含坏记号，转换前已删掉）、`paths_truncated`（路径数据中途出错，只画到出错前，与浏览器一致；这是输入有问题的信号，想提示用户时看这个键）、`geometry_rewritten`、`rects_as_paths`（非等比缩放下的圆角矩形改写为带椭圆弧的路径）、`transforms_rewritten`（CSS `transform` / `transform-origin` 等折算成一个矩阵）、`transforms_ignored`（写法无效而被忽略的 `transform` 属性）、`shapes_invalid`（`shapes_removed` 中因值无效而删的部分，不含合法的零尺寸）、`unsupported_check_errors`（出错的不支持特性检测器个数；检测器报错不会让转换失败，但对应特性可能漏报）；
+输入防护：`unsupported`（用到的不支持特性名单）、`external_fonts_dropped`（被去掉的网络字体 / `@import` 个数，只是统计、不出警告）、`groups_collapsed`（合并掉的包装 `<g>`）、`numbers_invalid`、`numbers_clamped`、`canvas_scaled`（画布超过幻灯片上限被整体缩小）、`dashes_dropped`（过密或无效的虚线改画实线的条数）、`values_clamped`（包内被夹回 DrawingML 取值范围的整数个数）。
+（完整名单以 `engine.py` 里 `Engine.convert()` 写出的 `stats` 为准；测试 `tests/test_readme.py` 核对本节、错误码表和警告表没有漏项。）
 
 `error_code`（`svgpptx.ErrorCode`）：
 
 | 取值 | 原因 |
 |---|---|
 | `input_not_found` | 文件不存在或读不了（命令行传入不存在的路径会在收集阶段被跳过，不会走到这里） |
-| `input_too_large` | 超过 `max_svg_bytes`（命令行 `--max-svg-mb`，默认 256 MiB） |
+| `input_too_large` | 文件超过 `max_svg_bytes`（命令行 `--max-svg-mb`，默认 64 MiB，读文件之前按大小判定）；或 `data:` 内嵌数据之外的标记超过 4 MiB（解析之前按字节流统计，最大的开发集文件是 70.6 KB）；或改写、位图降采样之后仍超过 20 MiB（svg2ooxml 自身的上限） |
 | `not_utf8` | 文件不是 UTF-8 文本 |
 | `invalid_svg` | 内容不是 SVG 文档（容错解析也解析不出 `<svg>` 根） |
 | `empty_svg` | 没有可画的东西：空文件、被截断的 SVG、只有定义 |
 | `output_not_writable` | 目标目录建不出来或写不进去 |
-| `nesting_too_deep` | 元素嵌套太深：超过 2000 层，或合并无意义的包装 `<g>` 之后仍超过 200 层，或带 `clip-path` / `mask` / `filter` 等无法合并的 `<g>` 嵌套过深（svg2ooxml 的 `Group.bbox` 按 2^层数 递归，转换会卡住）。浏览器画得出来，但这样的输入不是正常的图 |
-| `too_complex` | 图元太多，svg2ooxml 的耗时按图元数平方增长：元素超过 30 万个、绘制的图形超过 4000 个（`<use>` 引用的内容重复计数，防止「引用炸弹」）、或某个渐变超过 500 个色标。最大的开发集文件只有 570 个图形 |
-| `conversion_failed` | 转换过程本身出错，详见 `error_message` |
+| `nesting_too_deep` | 嵌套的代价太大：元素超过 2000 层；或合并包装 `<g>` 之后仍超过 200 层；或「每个图形与组 × 2^(外面套的组数)」之和超过 2^17（svg2ooxml 的 `Group.bbox` 就是这样重复计算的，`<use>` 指向的内容照算）而这些组带 `clip-path` / `mask` / `filter` 等无法合并。浏览器画得出来，但这样的输入不是正常的图 |
+| `too_complex` | 这张图要 svg2ooxml 做的工作量过大，`error_message` 写明是哪一项。全部上限在 `svgpptx.Limits`（`ConverterConfig.limits`），都按「实际画出来的内容」统计（`<use>` 展开后计数，防引用炸弹），每一项至少是开发集最大值的 5 倍：绘制的图形 4000 个（开发集最大 782；文字拆成多个文本框后再数一次）、元素 30 万、路径坐标点 10 万（曲线 / 弧按 5 倍计）、文字片段（tspan 与逐字符坐标）全图 4000 / 单个 `<text>` 2000、文字 100 万字符、样式规则数 × 元素数 300 万、单个渐变 500 个色标、色标总量 1 万（每个使用它的图形各算一次）、渐变与图案定义 400 个、`clip-path` / `mask` / `pattern` / `marker` 的内容 × 引用它的图形数 1.6 万、滤镜总量 3000（模糊按半径加权）。循环引用的 `<use>`（引用自己所在的组）按浏览器的做法不画，不算错误 |
+| `timeout` | 单次转换超过 `IsolationConfig.deadline_seconds`（默认 30 秒），子进程已被杀掉。对用户：这张图太复杂，无法转换 |
+| `out_of_memory` | 单次转换的内存超过 `IsolationConfig.memory_bytes`（默认 2 GiB），子进程已被杀掉。对用户：同上 |
+| `conversion_failed` | 转换过程本身出错（含子进程异常退出、`Converter` 已关闭），详见 `error_message` |
 
 `warnings`（`svgpptx.ConversionWarning`）：
 
@@ -120,16 +149,17 @@ else:
 | `external_images_dropped` | 有按路径 / URL 引用（非内嵌）的图片被去掉，画面会缺图 |
 | `unreadable_bitmaps` | 有内嵌位图的数据已损坏或被截断，无法解码；这些位图一律被去掉（不画黑块、不画占位），其余内容照常转换。统计里 `images_unreadable` 是被去掉的张数；后端应提示用户这张图缺图 |
 | `invalid_geometry` | 输入里有**无效**的几何值，画面有一部分被丢掉或没有按写的变换：路径数据中途出错（只画到出错前，`paths_truncated`）、形状因值无效被删（负宽高 / 负半径、`points` 或宽高里有坏记号，`shapes_invalid`）、`transform` 属性写法不合 SVG 语法而被忽略（如 `rotate(30deg)`，浏览器同样按没写处理，`transforms_ignored`）。合法的零尺寸、缺省宽高、零长度弧不触发（它们本来就不画，是正常的 SVG） |
-| `external_fonts_dropped` | 转换**不联网、不下载**：`@font-face` 里指向网址 / 文件的字体来源、`@import` 的样式表（如 Google Fonts 的 CSS）、SVG `<font-face-uri>` 都被去掉，使用这些字体的文字改用别的字体（内嵌的 `data:` 字体照常保留并嵌入）。统计里 `external_fonts_dropped` 是被去掉的个数 |
+| `unsupported_feature` | SVG 用到了转换器画不出来的特性（名单在统计的 `unsupported` 里，如 `word-spacing`）；其余内容照常转换，这些特性对应的画面会与浏览器不同，建议提示用户核对 |
 
 ### 6. 输入要求
 
 - UTF-8 编码的 SVG（带 BOM 也可），每个 SVG 生成一页幻灯片，页面比例取 SVG 的 `viewBox`。
 - 位图必须以 base64 内嵌（`data:image/...;base64,`）。指向路径、`file://`、`http://` 的图片会被**直接去掉**（`stats` 里 `images_external_dropped` 计数，同时出 `external_images_dropped` 警告）。
-- 嵌套：12 层以内的 `<g>` 照原样变成 PPT 组；更深处没有 `clip-path` / `mask` / `filter` / `id` 被引用等实质内容的包装组会被合并进父级（`transform` 相乘、可继承属性下推、单子元素时 `opacity` 相乘），统计里 `groups_collapsed` 是合并个数。仍然太深的输入返回 `nesting_too_deep`。
-- 数值：`NaN`、`inf`、写法不合法的数一律按浏览器的做法处理——属性无效被忽略（`transform` 无效即不变换，`tspan` 的坐标列表无效即忽略，宽高无效则该形状不画，路径画到出错处），出 `invalid_geometry` 警告（`numbers_invalid`）；单个长度溢出（`1e309`）视为极大，夹到 ±1e9（`numbers_clamped`）；`stdDeviation`/`numOctaves`/`order` 夹到 500/16/32（再大会让 svg2ooxml 耗尽内存）。画布宽高或 `viewBox` 为零得 `empty_svg`，为负或不合法则忽略；画布超过 5376 px（56 英寸，PowerPoint 的上限）时整体缩小（`canvas_scaled`）。包内超出 DrawingML 取值范围的整数被夹到范围内（`values_clamped`）。过密的 `stroke-dasharray`（一条描边超过 3000 段）改画实线（`dashes_dropped`）。
-- 转换过程不访问网络、不在目标目录与临时目录之外写文件（含 `~/.cache`）；网络字体和 `@import` 会被去掉并出 `external_fonts_dropped` 警告。
-- 文件大小上限默认 256 MiB（内嵌位图会先被降采样）。
+- 嵌套：12 层以内的 `<g>` 照原样变成 PPT 组；更深处没有 `clip-path` / `mask` / `filter` / `id` 被引用等实质内容的包装组会被合并进父级（`transform` 相乘、可继承属性下推、单子元素时 `opacity` 相乘），统计里 `groups_collapsed` 是合并个数。工作量仍超预算时，12 层以内的包装组也会被合并（先 6 层、再 3、1、0 层）；还是太深的输入返回 `nesting_too_deep`。合并不改变画面：子元素相对父级的值（`font-size="50%"` / `1.5em`）先乘出来再下推，`larger` / `bolder` / `ex` / `calc()` 这类算不出来的就保留该组。同一个组里超过 1000 个图形时，按原顺序每 250 个包进一个无属性的 `<g>`（svg2ooxml 对同组图形两两比较，3990 个平铺要 10 秒，分组后 2.6 秒；幻灯片上不会多出组）。
+- 数值：`NaN`、`inf`、写法不合法的数一律按浏览器的做法处理——属性无效被忽略（`transform` 无效即不变换，`tspan` 的坐标列表无效即忽略，宽高无效则该形状不画，路径画到出错处），出 `invalid_geometry` 警告（`numbers_invalid`）；单个长度溢出（`1e309`）视为极大，夹到 ±1e9（`numbers_clamped`）；`stdDeviation`/`numOctaves`/`order` 夹到 500/16/32（再大会让 svg2ooxml 耗尽内存）。画布宽高或 `viewBox` 为零得 `empty_svg`，为负或不合法则忽略；画布超过 5376 px（56 英寸，PowerPoint 的上限）时整体缩小（`canvas_scaled`）。包内超出 DrawingML 取值范围的整数被夹到范围内（`values_clamped`）。过密的 `stroke-dasharray`（一条描边超过 3000 段，写在图形、祖先或 `<use>` 上都算，单位按 svg2ooxml 的读法折算）改画实线，浏览器不认的写法（含负数）按没写处理（`dashes_dropped`）。`viewBox` 的宽或高小于单精度浮点最小值（如 `1e-320`）视为零：根元素得 `empty_svg`，嵌套的 `<svg>` 不画，`symbol` / `marker` / `pattern` 清空。只写了 `width` 或只写了 `height` 的大画布同样缩小（缺的一边取 `viewBox`，没有 `viewBox` 取 800 × 600，与 svg2ooxml 定幻灯片尺寸的规则一致）。
+- 转换过程不访问网络、不在目标目录与临时目录之外写文件（含 `~/.cache`）；网络字体和 `@import` 会被去掉（svg2ooxml 本来也不会去下载，画面不变），只在统计里记 `external_fonts_dropped`，不出警告。
+- 文件大小上限默认 64 MiB（开发集最大的文件 44.9 MB，几乎全是内嵌位图，位图会先被降采样）；其中 `data:` 之外的标记不超过 4 MiB。
+- 控制字符（XML 不允许的字符）在容错解析时被去掉，不会让转换失败。`clipPath` / `mask` 里的 `<polygon>` / `<polyline>` 在转换前改写成等价的 `<path>`（svg2ooxml 0.8.2 在这里会抛 `TypeError`）。
 
 ## 上线前要知道的
 
@@ -137,7 +167,7 @@ else:
 - **许可证：svg2ooxml 是 AGPL-3.0。** 作为网络服务提供给用户时，要能向使用者提供本服务的对应源码（含本目录的改动）；不方便公开就需要购买它的商业授权。
 - **字体**：SVG 里用的网络字体（Open Sans、Tinos、Playfair Display 等）在没装这些字体的电脑上会被替换，字宽会有出入。
 - **输入来自不可信用户时**：解析 XML 时不解析外部实体、不联网；非内嵌的图片引用在转换前就被去掉（底层库否则会把服务器本地的图片文件读进产物）。
-  上传大小请在接入层自己限制（包内 `max_svg_bytes` 只是兜底），单次转换的超时（建议 60 秒）包里没有，也要接入层自己加。
+  上传大小请在接入层自己限制（包内 `max_svg_bytes` 只是兜底）。单次转换的超时与内存上限包里已有（见「进程隔离与资源上限」），接入层只需决定排队多久算超时：所有子进程都忙时，新的调用会等待。
 
 ## 人工核对（可选）
 

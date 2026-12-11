@@ -215,3 +215,10 @@ def test_texts_drawn_through_use_are_written_out_only_within_a_budget(converter:
     label = '<g id="label"><rect width="30" height="10" fill="none" stroke="black"/><text x="2" y="8" font-size="8">node</text></g>'
     result, seconds = timed(converter, tmp_path, doc("".join(f'<use href="#label" x="{i % 20 * 35}" y="{i // 20 * 14}"/>' for i in range(400)), label))
     assert result.ok and seconds < QUICK and result.stats["text_shapes"] == 400
+
+
+def test_shapes_and_text_pieces_are_bounded_together(converter: Converter, tmp_path: Path) -> None:
+    """2,600 shapes and 2,400 pieces of text are each within their bound and 5,000 boxes on the slide."""
+    text = '<text y="20" font-size="10">' + "".join(f'<tspan x="{i % 80 * 10}" y="{20 + i // 80 * 12}">w{i}</tspan>' for i in range(1199)) + "</text>"
+    result, seconds = timed(converter, tmp_path, doc(row(2600) + text * 2))
+    assert (result.ok, result.error_code) == (False, ErrorCode.TOO_COMPLEX) and "pieces of text" in (result.error_message or "") and seconds < QUICK
