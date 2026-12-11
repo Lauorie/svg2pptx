@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .config import ConverterConfig
 from .results import ErrorCode, Failure
+from .worker import FOLDER_PREFIX
 
 logger = logging.getLogger(__name__)
 PAGE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
@@ -68,7 +69,7 @@ class Worker:
     def __init__(self, config: ConverterConfig, number: int) -> None:
         self._isolation = config.isolation
         self.number = number
-        self.folder = Path(tempfile.mkdtemp(prefix="svgpptx_worker_"))
+        self.folder = Path(tempfile.mkdtemp(prefix=FOLDER_PREFIX))
         self.ready: Optional[Dict[str, Any]] = None
         self._buffer = b""
         self._stderr: List[str] = []

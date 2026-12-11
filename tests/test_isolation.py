@@ -20,6 +20,7 @@ from typing import Dict, Iterator, List, Set
 
 import pytest
 
+import svgpptx
 from conftest import slide_root, svg_document, text_of, text_shapes
 from svgpptx import ConversionResult, ConversionWarning, Converter, ConverterConfig, ErrorCode, IsolationConfig, IsolationUnavailableError
 
@@ -221,13 +222,14 @@ def test_the_workers_end_when_their_parent_is_killed(tmp_path: Path) -> None:
     script = ("import os, sys\nfrom svgpptx import Converter\nconverter = Converter()\n"
               "print(*converter.worker_pids(), flush=True)\nos.kill(os.getpid(), 9)\n")
     done = subprocess.run([sys.executable, "-c", script], check=False, capture_output=True, text=True, timeout=120,
-                          env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "TMPDIR": str(tmp_path)})
+                          env={**os.environ, "PYTHONPATH": str(Path(svgpptx.__file__).resolve().parents[1]), "TMPDIR": str(tmp_path)})
     pids = [int(word) for word in done.stdout.split()]
     assert len(pids) == 2 and done.returncode == -9
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline and any(Path(f"/proc/{pid}").exists() for pid in pids):
         time.sleep(0.05)
     assert not any(Path(f"/proc/{pid}").exists() for pid in pids)
+    assert list(tmp_path.glob("svgpptx_*")) == [], "a worker whose parent is gone removes its own folder: nobody else will"
 
 
 def test_results_cross_the_process_boundary_intact(converter: Converter, inprocess_converter: Converter, tmp_path: Path) -> None:

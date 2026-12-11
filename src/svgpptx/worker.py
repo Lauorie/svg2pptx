@@ -17,6 +17,7 @@ import logging
 import mmap
 import os
 import resource
+import shutil
 import signal
 import sys
 from dataclasses import asdict
@@ -24,6 +25,8 @@ from pathlib import Path
 from typing import IO, Any, Dict, Optional
 
 from .results import ErrorCode, Failure
+
+FOLDER_PREFIX = "svgpptx_worker_"  # the private temporary folder the parent gives every worker (``isolation.Worker``)
 
 PROBE_EXTRA = 1024 * 1024  # the test mapping is this much larger than the allowance
 
@@ -127,6 +130,15 @@ def main(stdin: Optional[IO[str]] = None) -> None:
         send(channel, {"result": outcome, "id": job["id"]})
         if outcome.get("code") == "out_of_memory":
             break  # what state the libraries are in after a failed allocation is unknown: the parent starts a new worker
+    _remove_own_folder()
+
+
+def _remove_own_folder() -> None:
+    """Remove this worker's private temporary folder on the way out: if the parent was killed, nobody else will."""
+    folder = Path(os.environ.get("TMPDIR", ""))
+    if folder.name.startswith(FOLDER_PREFIX) and folder.is_dir():
+        os.chdir("/")
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 if __name__ == "__main__":
