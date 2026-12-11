@@ -20,6 +20,7 @@ from features.paintkit import (
     max_difference,
     over_white,
     render,
+    solid,
     stop_colour,
 )
 
@@ -45,7 +46,7 @@ def converted_gradient(convert: Convert, body: str, defs: str) -> Gradient:
 @pytest.mark.parametrize("vector, angle", [
     ('x1="0" y1="0" x2="1" y2="0"', 0), ('x1="0" y1="0" x2="0" y2="1"', 90), ('x1="1" y1="0" x2="0" y2="0"', 180),
     ('x1="0" y1="1" x2="0" y2="0"', 270), ('x1="0%" y1="0%" x2="100%" y2="0%"', 0), ('x1="0%" y1="0%" x2="0%" y2="100%"', 90),
-    ('', 0), ('x2="0" y2="1"', 90), ('x1="0.2" x2="0.8"', 0),
+    ('', 0), ('x2="0" y2="1"', 90),
 ])
 def test_axis_aligned_vectors_give_the_angle_and_the_end_stops(convert: Convert, vector: str, angle: int) -> None:
     grad = converted_gradient(convert, rect(), lg(vector))
@@ -97,18 +98,17 @@ def test_a_gradient_defined_after_its_use_and_inside_a_group_still_applies(conve
 
 
 def test_a_single_stop_gradient_paints_that_colour_everywhere(convert: Convert) -> None:
-    grad = converted_gradient(convert, rect(), lg("", '<stop offset="0" stop-color="#ff0000"/>'))
-    assert {s.rgb for s in grad.stops} == {(255, 0, 0)} and {s.alpha for s in grad.stops} == {1.0}
+    _, root = convert(rect(), defs=lg("", '<stop offset="0" stop-color="#ff0000"/>'))
+    assert solid(shapes(root)[0]) == ((255, 0, 0), 1.0), "one colour: written as a plain fill"
 
 
-def test_a_diagonal_gradient_on_a_wide_box_is_approximate(convert: Convert, browser, tmp_path: Path) -> None:
-    """(0,0)->(1,1) on 200x100: SVG's isolines are perpendicular in the box (colour = (x/200+y/100)/2); 45 deg is true in the page."""
+def test_a_diagonal_gradient_on_a_wide_box_follows_the_box(convert: Convert, browser, tmp_path: Path) -> None:
+    """(0,0)->(1,1) on 200x100: colour = (x/200 + y/100) / 2, so the colour changes fastest along (1/200, 1/100): atan2(2, 1) = 63.43 degrees."""
     box, vector = (10, 10, 200, 100), 'x1="0" y1="0" x2="1" y2="1"'
     body, defs = rect(), lg(vector)
     grad = converted_gradient(convert, body, defs)
-    assert grad.angle == pytest.approx(45) and not grad.scaled
-    worst = disagreement(grad, box, render(browser, body, tmp_path, defs), grid(*box))
-    assert 20 <= worst <= 100, f"measured {worst}/255: the 2:1 box makes the true isolines steeper than 45 deg"
+    assert grad.angle == pytest.approx(63.43495, abs=1e-4) and not grad.scaled
+    assert disagreement(grad, box, render(browser, body, tmp_path, defs), grid(*box)) <= 6
 
 
 # --- fill.gradient-href ----------------------------------------------------------------------------------

@@ -22,6 +22,7 @@ from .css import inline_css, normalise_font_weights
 from .css_geometry import apply_css_geometry
 from .dashes import limit_dashes
 from .external_resources import drop_external_resources
+from .gradient_plans import PaintPlan, plan_gradients
 from .lenient import parse_svg
 from .limits import DEFAULT_LIMITS, Limits
 from .markers import tag_marked_lines
@@ -30,6 +31,7 @@ from .numbers import sanitise_numbers
 from .paint_cascade import resolve_paint
 from .rounded_rects import rounded_rects_to_paths
 from .shape_rules import apply_shape_rules
+from .stroke_geometry import scale_dashes
 from .text import split_stacked_texts, tag_rotated_texts
 from .text_baseline import accumulate_baseline_shifts, resolve_baselines
 from .text_bidi import write_bidi_controls
@@ -48,6 +50,7 @@ from .transforms import normalise_transforms
 from .tspans import inherit_text_anchor
 from .unsupported import merge, run_detectors
 from .use_cycles import drop_circular_uses
+from .use_inline import inline_uses
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +87,11 @@ class PrepareStats:
     external_dropped: int = 0     # web fonts and @import rules removed (svg2ooxml would fetch them; see ``external_resources``)
     shapes_painted: int = 0       # shapes given their computed fill and stroke as attributes (``paint_cascade``)
     use_targets_copied: int = 0   # use targets copied because they are drawn in differently styled places (``render_walk``)
+    uses_inlined: int = 0         # uses of gradient-painted, marked or dashed shapes written out as groups (``use_inline``)
+    dashes_scaled: int = 0        # dash patterns multiplied by the transform scale or ``pathLength`` (``stroke_geometry``)
+    gradients_flattened: int = 0  # gradient paints that come to one colour or to nothing on their shape (``gradient_plans``)
+    gradients_approximate: int = 0  # radial gradients drawn as the nearest circle round their focal point (``gradient_fill``)
+    paint_plans: Tuple[PaintPlan, ...] = ()  # not a count: the fills the tagged shapes get after conversion (``gradient_plans``)
 
 
 def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMITS) -> Tuple[str, PrepareStats]:
@@ -134,15 +142,19 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     geometry = apply_css_geometry(root)  # CSS geometry properties become attributes, before the shape rules read them
     shapes = apply_shape_rules(root)
     clipped = polys_in_clips_to_paths(root)  # after the shape rules have judged the points
+    inlined = inline_uses(root)  # before the dashes and transforms are looked at: the copies are ordinary shapes
     dashes = limit_dashes(root, limits)  # after the path data is normalised, before svg2ooxml expands the dashes
     transforms = normalise_transforms(root)
     elliptical = rounded_rects_to_paths(root)  # needs the final transforms
+    scaled = scale_dashes(root)  # needs the final transforms too
+    dashes += limit_dashes(root, limits) if scaled else 0  # a pattern scaled down is denser in the shape's own units
     styled += normalise_font_weights(root) + uses
     styled += drop_undrawn_children(root)  # before any text step: their characters are not text
     styled += normalise_whitespace(root)
     bitmaps = rewrite_bitmaps(root, cfg)
     markers = paint.markers_inherited
     tag_marked_lines(root)
+    gradients = plan_gradients(root)  # after the transforms are final and the marked lines have their tags
     styled += split_positioned_texts(root)  # before the line and tspan steps: a chunk is an ordinary text
     split = split_stacked_texts(root)
     styled += inherit_text_anchor(root)  # after the splits: every chunk and line has taken the anchor of its own element chain
@@ -161,7 +173,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
             or baselines.rewritten or shapes.removed or transforms.changed or elliptical or external.total or collapsed or encoded.texts_marked
             or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or viewports or chunked or circular or clipped
-            or paint.changed):
+            or paint.changed or inlined or scaled or gradients.planned or gradients.flattened):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
                                                    unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0
     text = etree.tostring(root, encoding="unicode")
@@ -172,4 +184,5 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
                               unsupported_check_errors=check_errors, external_dropped=external.total, groups_collapsed=collapsed,
                               numbers_invalid=sanitised.invalid + canvas.invalid, numbers_clamped=sanitised.clamped, canvas_scaled=canvas.scaled, dashes_dropped=dashes,
                               text_plans=encoded.plans, text_clipped=on_paths.clipped, shapes_painted=paint.shapes_painted,
-                              use_targets_copied=paint.targets_copied)
+                              use_targets_copied=paint.targets_copied + gradients.targets_copied, uses_inlined=inlined, dashes_scaled=scaled,
+                              gradients_flattened=gradients.flattened, gradients_approximate=gradients.approximate, paint_plans=gradients.plans)

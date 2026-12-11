@@ -230,7 +230,6 @@ def test_a_translucent_arrow_is_not_an_opaque_native_head(convert: Convert) -> N
     assert outline(found[0]).tail is None and len(found) == 2 and solid(found[1])[1] == pytest.approx(0.5)
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: the marker of a line reached through <use> is lost (no arrow)")
 def test_a_marker_on_a_line_drawn_through_use(convert: Convert) -> None:
     body = '<use href="#l" x="50" y="60"/>'
     defs = marker(GREEN_TRIANGLE) + '<line id="l" x1="0" y1="0" x2="200" y2="0" stroke="#c00" stroke-width="2" marker-end="url(#m)"/>'

@@ -25,8 +25,9 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from lxml import etree
 
+from .gradient_plans import PaintPlan
 from .markers import MARKER_TAG
-from .paint_fixes import PROBE_MITER_LIMIT, scale_miter_limits
+from .paint_fixes import PROBE_MITER_LIMIT, apply_paint_plans, scale_miter_limits, tagged_shapes
 from .text_fixes import apply_text_rotations, strip_text_space_attributes
 from .text_marks import Plan
 from .text_runs import apply_text_marks
@@ -83,6 +84,7 @@ class SlideFixes:
     text_runs_decoded: int = 0   # runs that carried a mark of ``text_marks`` (properties or protected spaces)
     text_runs_planned: int = 0   # runs whose properties were corrected from a mark
     east_asian_runs: int = 0     # runs with Chinese, Japanese or Korean characters given an a:ea typeface
+    gradients_planned: int = 0   # gradient fills and outlines replaced by the ones computed from the SVG (``gradient_plans``)
     miter_limits_fixed: int = 0  # ``a:miter lim`` values rewritten in 1/1000 % (svg2ooxml writes a hundredth of that)
 
 
@@ -294,9 +296,11 @@ def _fix_line(shape: etree._Element, line: etree._Element, quirks: ConverterQuir
     return removed, kept
 
 
-def fix_slide(slide_xml: bytes, quirks: ConverterQuirks, text_plans: Sequence[Plan] = ()) -> Tuple[bytes, SlideFixes]:
+def fix_slide(slide_xml: bytes, quirks: ConverterQuirks, text_plans: Sequence[Plan] = (),
+              paint_plans: Sequence[PaintPlan] = ()) -> Tuple[bytes, SlideFixes]:
     """Apply every correction to one slide part; the plans are the tables the marks and tags of ``prepare_svg`` index."""
     root = etree.fromstring(slide_xml)
+    tagged = tagged_shapes(root)  # before the marker tags are taken out of the descriptions
     lines = removed = kept = gradients = 0
     for shape in list(root.iter(SHAPE)):
         line = shape.find(f"{SHAPE_PROPERTIES}/{LINE}")
@@ -312,12 +316,13 @@ def fix_slide(slide_xml: bytes, quirks: ConverterQuirks, text_plans: Sequence[Pl
         for gradient in root.iter(f"{{{A_NS}}}lin"):
             gradient.set("ang", str((QUARTER_TURN - int(gradient.get("ang") or 0)) % FULL_TURN))
             gradients += 1
+    planned = apply_paint_plans(tagged, paint_plans)  # after the angles: a planned fill is right as it is
     miters = scale_miter_limits(root) if quirks.miter_limit_in_thousandths else 0
     marks = apply_text_marks(root, text_plans)  # first: the frames are scaled back before a rotation turns them about their anchor
     rotated = apply_text_rotations(root)
     spaces = strip_text_space_attributes(root)  # unconditional: not a probe-detected quirk
     fixes = SlideFixes(lines, removed, kept, gradients, rotated, marks.script_runs, spaces, marks.runs_decoded, marks.runs_planned,
-                       marks.east_asian_runs, miters)
+                       marks.east_asian_runs, planned, miters)
     if fixes == SlideFixes():
         return slide_xml, fixes
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True), fixes

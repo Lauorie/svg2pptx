@@ -152,7 +152,6 @@ def test_percentage_dashes(convert: Convert) -> None:
     assert dash_disagreement(line.dashes, [0.1 * DIAGONAL], 0) == []
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: dashes are not scaled by transforms or pathLength")
 def test_dashes_scale_with_the_transform(convert: Convert) -> None:
     _, root = convert(f'<g transform="scale(2)"><path {PATH} stroke="#000" stroke-width="2" stroke-dasharray="6 3"/></g>')
     line = outline(shapes(root)[0])
@@ -230,7 +229,6 @@ def test_the_miter_limit_is_written_in_thousandths_of_a_percent(convert: Convert
 
 # --- stroke.path-length ------------------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: dashes are not scaled by transforms or pathLength")
 @pytest.mark.parametrize("attributes, array, offset", [('pathLength="100" stroke-dasharray="10 5"', [25, 12.5], 0),
                                                        ('pathLength="100" stroke-dasharray="10 5" stroke-dashoffset="4"', [25, 12.5], 10),
                                                        ('pathLength="500" stroke-dasharray="10 5"', [5, 2.5], 0)])

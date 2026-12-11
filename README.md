@@ -38,7 +38,7 @@ uv pip install -p .venv/bin/python -r requirements.lock -e .   # 先装锁定的
 ```bash
 .venv/bin/svgpptx /tmp/s2p_check path/to/any.svg
 # 期望最后一行：converted 1, failed 0, skipped 0 -> /tmp/s2p_check/pptx
-# 且第一行里 ConverterQuirks 的四项全为 True（说明装到的确实是 0.8.2）
+# 且第一行里 ConverterQuirks 的五项全为 True（说明装到的确实是 0.8.2）
 ```
 
 也可以 `.venv/bin/python -m svgpptx ...`，等价；`.venv/bin/svgpptx --version` 看包版本。
@@ -120,7 +120,8 @@ else:
 `stats` 里的键：`svg_bytes`、`prepared_bytes`、`pptx_bytes`；`shapes`、`pictures`、`text_shapes`（产物里的形状 / 图片 / 文本框数量）；
 `images`、`images_cropped`、`images_shrunk`、`image_uses_inlined`、`images_baked`、`images_external_dropped`、`images_unreadable`；
 `css_styled`、`markers_inherited`、`texts_split`、`texts_rotation_tagged`、`script_runs_marked`、`xml_recovered`、`root_rels_added`；
-`line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`、`text_runs_decoded`、`text_runs_planned`、`east_asian_runs`（文字修正，见下表）；
+`line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`gradients_planned`、`miter_limits_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`、`text_runs_decoded`、`text_runs_planned`、`east_asian_runs`（文字修正，见下表）；
+填充与描边（见下面两张表里 `paint_cascade`、`use_inline`、`stroke_geometry`、`gradient_plans` 几行）：`shapes_painted`（按层叠规则写上计算值的形状数）、`use_targets_copied`（因在不同样式环境下被 `<use>` 引用而复制的目标数）、`uses_inlined`（展开成普通组的 `<use>` 数）、`dashes_scaled`（按变换缩放或 `pathLength` 换算过的虚线数）、`gradients_flattened`（在该形状上只剩一种颜色或什么都不画的渐变数）、`gradients_approximate`（PPT 的路径渐变画不准、只能近似的径向渐变数，见下表）；
 几何改写（按浏览器的画法处理形状与路径）：`shapes_removed`（浏览器不会画的形状，如负宽高、零尺寸、`points` 含坏记号，转换前已删掉）、`paths_truncated`（路径数据中途出错，只画到出错前，与浏览器一致；这是输入有问题的信号，想提示用户时看这个键）、`geometry_rewritten`、`rects_as_paths`（非等比缩放下的圆角矩形改写为带椭圆弧的路径）、`transforms_rewritten`（CSS `transform` / `transform-origin` 等折算成一个矩阵）、`transforms_ignored`（写法无效而被忽略的 `transform` 属性）、`shapes_invalid`（`shapes_removed` 中因值无效而删的部分，不含合法的零尺寸）、`unsupported_check_errors`（出错的不支持特性检测器个数；检测器报错不会让转换失败，但对应特性可能漏报）；
 输入防护：`unsupported`（用到的不支持特性名单）、`text_clipped`（路径文字中落在路径之外、未画出的字符数，见同名警告）、`external_fonts_dropped`（被去掉的网络字体 / `@import` 个数，只是统计、不出警告）、`groups_collapsed`（合并掉的包装 `<g>`）、`numbers_invalid`、`numbers_clamped`、`canvas_scaled`（画布超过幻灯片上限被整体缩小）、`dashes_dropped`（过密或无效的虚线改画实线的条数）、`values_clamped`（包内被夹回 DrawingML 取值范围的整数个数）。
 （完整名单以 `engine.py` 里 `Engine.convert()` 写出的 `stats` 为准；测试 `tests/test_readme.py` 核对本节、错误码表和警告表没有漏项。）
@@ -192,7 +193,11 @@ else:
 | `bitmaps` | 位图降采样到"每个显示单位 3 像素"（`--pixels-per-unit`） | 拒收超过 20MB 的 SVG |
 | `bitmaps` | 展开引用位图的 `<use>` | 通过 `<use>` 摆放的位图被丢掉 |
 | `bitmaps` | 旋转/斜切的位图把变换烤进像素（透明底） | 被拉伸进包围盒；PPT 的图片本身不支持斜切 |
-| `markers` | 把继承来的 `marker-*` 写到每条线上；给每条带箭头的线一个唯一 `<title>` | 写在 `<g>` 上的箭头全部丢失；`<title>` 会被带到线和它的箭头轮廓上，后处理靠它认领轮廓 |
+| `paint_cascade`（`paint_values`、`paint_write`、`render_walk`） | 按 SVG 的层叠规则自上而下算出每个基本形状的 `fill*`、`stroke*`、`opacity`、`color` / `currentColor`、`inherit`、`paint-order`、`marker-*`，写成形状自己的属性；`<use>` 的目标在不同样式环境下被引用时各复制一份；组和 `<use>` 上的这些属性随后删掉；颜色统一成 `#rrggbb` + 不透明度（含 CSS Color 4 写法、带 alpha 的颜色、`url()` 的后备色） | 只读元素自己的属性：组上的 `stroke` 遇到子元素自己写了 `stroke-width` 等就丢失；`<use>` 或组上的属性会压过目标自己的；`currentColor`、`inherit` 取错元素；嵌套组的 `opacity` 不相乘；`<text>` 只写 `stroke-width` 不写 `stroke` 时被描边 |
+| `markers` | 给每条带箭头的线一个唯一 `<title>` | 写在 `<g>` 上的箭头全部丢失；`<title>` 会被带到线和它的箭头轮廓上，后处理靠它认领轮廓 |
+| `use_inline` | 目标里有渐变填充 / 描边、箭头或虚线的 `<use>` 展开成 `<g transform="… translate(x,y)">` + 目标副本（带视口的 `<symbol>` / `<svg>` 除外）；不再被引用的原目标从 `<defs>` 里删掉 | 经 `<use>` 画出的形状不带 `<title>`（渐变和箭头靠它认领形状）、箭头丢失、虚线不随 `<use>` 的变换缩放 |
+| `stroke_geometry` | `stroke-dasharray` / `stroke-dashoffset` 乘上形状所受变换（含根 `viewBox`）的缩放和 `pathLength` 的换算比例（`vector-effect="non-scaling-stroke"` 不乘变换） | 虚线长度按形状自己的用户单位算，线宽却按最终尺寸算：放大 2 倍后虚线短一半；`pathLength` 被忽略 |
+| `gradient_plans`（`gradient_defs`、`gradient_fill`、`outline`） | 每个用渐变填充 / 描边的形状按 SVG 规则算出它在页面上的渐变（`href` 链、`gradientUnits`、`gradientTransform`、`spreadMethod`、色标钳制、`currentColor`、形状自身的变换），写成一份 DrawingML 渐变，编号记在形状的 `<title>` 里，转换后替换上去（见下表）；只剩一种颜色的写成纯色，没有色标的不画 | 只支持 objectBoundingBox 下沿坐标轴的线性渐变；用户坐标、`gradientTransform`、`spreadMethod`、径向渐变的圆心 / 半径 / 焦点全被忽略，`r="0"`、零长度向量画成渐变 |
 | `text` | `<tspan x dy>` 分行的文字拆成每行一个 `<text>`（行内可带样式片段） | 多行文字放错位置 |
 | `tspans` | 嵌套 tspan 展平；`dx` 间距换成空格 | 公式一类的嵌套/位移片段丢失或跑位 |
 | `text_baseline` | 上下标（`dy` / `baseline-shift`）去掉位移，位移量随文字段传到后处理（见下表“基线”一行） | 带 `dy` 的片段被拆成独立文本框并丢掉对齐 |
@@ -209,6 +214,8 @@ else:
 | 箭头轮廓识别成原生线端样式（三角/燕尾/开口/圆点/菱形 × 小中大）并删掉轮廓 | 工具另画一份箭头轮廓，而自带的类型和大小分类不准 |
 | 认不出的自定义箭头（或颜色与线不同的）保留轮廓：终点端转回 180°，去掉误套的线条描边，取消原生线端 | 终点端轮廓方向相反；轮廓被套上线条的描边 |
 | 线性渐变角度改为 `90° − 原值` | 角度写反（横向渐变条变竖向） |
+| 带渐变编号的形状换上预处理算好的渐变（`paint_fixes.apply_paint_plans`，统计键 `gradients_planned`）。线性渐变：`a:lin ang scaled="0"` 加上在形状外框范围内重新取样的色标（向量比外框短的补色、`repeat` / `reflect` 展开成多段），任意仿射变换下都与浏览器一致（实测 ≤ 8/255）。径向渐变：`a:path path="circle"` + 缩成一点的 `a:fillToRect`；PPT 的路径渐变只有"过外框四角的椭圆向焦点收缩"这一种形状，所以圆心在外框正中的（objectBoundingBox 下 `cx = cy = 50%`，任意半径、`fr`、`spreadMethod`）是准确的，圆心偏离正中、带焦点、用户坐标下的正圆落在非正方形外框上的只能近似（焦点位置准确，越靠外偏差越大；实测最大偏差见 `acceptance/features.toml` 的 `fill.radial-gradient` 一行），计入 `gradients_approximate`；焦点在外框之外的改画成沿"焦点→外框中心"方向的线性渐变 | svg2ooxml 写出的渐变只有方向和原始色标 |
+| `a:miter lim` 乘 100（统计键 `miter_limits_fixed`） | svg2ooxml 写成 limit × 1000，而 ST_PositivePercentage 的单位是千分之一个百分点（应为 limit × 100000）：`stroke-miterlimit="4"` 被当成 4%，尖角全被削平 |
 | 文本框绕锚点旋转、删除漏进文字的记号并缩回宽度 | 配合预处理的旋转记号 |
 | 文字段记号还原成原生上标/下标（`a:rPr baseline`） | 配合预处理记下的位移量 |
 | 删掉 `a:t` 上的 `xml:space` 属性（空格留在文字里）；统计键 `text_space_attributes_removed` | svg2ooxml 给首尾带空格的文字段写了 `xml:space="preserve"`，ECMA-376 不允许 `a:t` 带属性，XSD 校验报错 |

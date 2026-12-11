@@ -188,12 +188,30 @@ def grid(x: int, y: int, w: int, h: int) -> List[Tuple[int, int]]:
     return [(x + round(w * fx), y + round(h * fy)) for fx in (0.1, 0.3, 0.5, 0.7, 0.9) for fy in (0.1, 0.5, 0.9)]
 
 
+def radial_parameter(grad: Gradient, width: float, height: float, x: float, y: float) -> float:
+    """Position along a circular path gradient: 0 at the focus point of ``fillToRect``, 1 on the ellipse through the box's corners.
+
+    The colour at a point is that of the corner ellipse shrunk towards the focus point until it passes through the point
+    (PowerPoint, as Microsoft describes its path gradients: the outer path scaled about the focus). In the unit square of the
+    box this is SVG's focal radial gradient with centre (0.5, 0.5) and radius 0.7071. Not checked in PowerPoint itself;
+    LibreOffice draws a circle round the focus instead.
+    """
+    assert grad.path == "circle" and grad.focus is not None
+    fx, fy = grad.focus[0], grad.focus[1]
+    qx, qy = x / width - fx, (y / height if height else 0.5) - fy
+    dx, dy, reach = 0.5 - fx, 0.5 - fy, math.sqrt(0.5)
+    # |q - t d| = t reach  ->  (d.d - reach^2) t^2 - 2 (q.d) t + q.q = 0, the positive root
+    a, b, c = dx * dx + dy * dy - reach * reach, qx * dx + qy * dy, qx * qx + qy * qy
+    return (b - math.sqrt(max(0.0, b * b - a * c))) / a if a < 0 else 1.0
+
+
 def disagreement(grad: Gradient, box: Tuple[int, int, int, int], picture: Image.Image, points: Sequence[Tuple[int, int]]) -> int:
     """Largest channel difference between the DrawingML gradient and Chromium's picture over some points."""
     x, y, w, h = box
     worst = 0
+    parameter = linear_parameter if grad.path is None else radial_parameter
     for px, py in points:
-        rgb, alpha = stop_colour(grad.stops, linear_parameter(grad, w, h, px - x, py - y))
+        rgb, alpha = stop_colour(grad.stops, parameter(grad, w, h, px + 0.5 - x, py + 0.5 - y))  # the centre of the pixel
         worst = max(worst, max_difference(over_white(rgb, alpha), picture.getpixel((px, py))))
     return worst
 

@@ -1,10 +1,8 @@
-"""Write inherited arrowhead markers onto the shapes that use them.
+"""Tag the lines that carry arrowhead markers, so the slide fixes can find the shapes drawn for them.
 
-``marker-start``, ``marker-mid`` and ``marker-end`` are inherited properties, and
-the SVGs produced upstream often set them once on a group
-(``<g stroke=... marker-end="url(#arrow)">``). svg2ooxml only honours a marker
-set on the shape itself, so the arrowheads of such groups vanish. Here every
-line-like shape gets the marker it would inherit as an attribute of its own.
+``marker-start``, ``marker-mid`` and ``marker-end`` are inherited properties; ``paint_cascade`` writes the
+inherited value onto every line-like shape. Here each such shape gets a ``<title>`` of its own, which svg2ooxml
+carries over to the line and to the marker outlines it draws for it.
 """
 from __future__ import annotations
 
