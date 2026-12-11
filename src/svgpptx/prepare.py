@@ -1,8 +1,9 @@
 """Rewrite an SVG into the form svg2ooxml converts correctly.
 
-Parses the document once, looks for features the converter cannot draw (``unsupported``),
-resolves its CSS into attributes (``css``), applies the bitmap rewrites (``bitmaps``), the marker
-rewrite (``markers``) and the text rewrites (``text``), and serialises it again.
+Parses the document once, looks for features the converter cannot draw (``unsupported``; on the
+document as written and again once its CSS is resolved), resolves its CSS into attributes
+(``css``), applies the bitmap rewrites (``bitmaps``), the marker rewrite (``markers``) and the
+text rewrites (``text``), and serialises it again.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from .lenient import parse_svg
 from .markers import inherit_markers, tag_marked_lines
 from .text import mark_script_runs, normalise_whitespace, split_stacked_texts, tag_rotated_texts
 from .tspans import flatten_tspans, inherit_text_anchor
-from .unsupported import find_unsupported
+from .unsupported import find_unsupported, merge
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +55,11 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     """
     before = len(svg_text.encode("utf-8"))
     root, recovered = parse_svg(svg_text)
-    unsupported = find_unsupported(root)  # before any rewrite: detectors see the document as written
+    as_written = find_unsupported(root)  # before any rewrite: constructs a later step removes are still seen
     styled = inline_css(root)  # first: everything below reads plain attributes
+    unsupported = merge(as_written, find_unsupported(root))  # again: properties set only by style sheets are attributes now
+    if unsupported:
+        logger.warning("unsupported SVG features: %s", ", ".join(unsupported))
     styled += normalise_font_weights(root)
     styled += normalise_whitespace(root)
     styled += inherit_text_anchor(root)

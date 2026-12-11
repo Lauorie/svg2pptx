@@ -52,7 +52,36 @@ def test_detected_feature_is_reported_and_the_rest_is_converted(converter, tmp_p
 
 
 def test_detectors_see_the_document_before_any_rewrite(converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The CSS step turns style attributes into presentation attributes; a detector must still see them."""
+    """The CSS step removes style attributes; the raw pass still reports a detector that looks for one."""
     monkeypatch.setattr(unsupported, "DETECTORS", {"css.style-attribute": lambda root: any(e.get("style") for e in root.iter())})
     result = converter.convert_text(svg_document('<rect width="5" height="5" style="fill:#ff0000"/>'), tmp_path / "o.pptx")
     assert result.ok and result.stats["unsupported"] == ["css.style-attribute"]
+
+
+def test_property_set_only_by_a_style_sheet_class_rule_is_reported(converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A detector reading a plain attribute sees a property a <style> rule sets: the second pass runs after CSS resolution."""
+    monkeypatch.setattr(unsupported, "DETECTORS", {"stroke.paint-order": lambda root: any(e.get("paint-order") for e in root.iter())})
+    body = '<rect class="p" x="10" y="20" width="50" height="30" fill="#336699" stroke="#000000"/>'
+    result = converter.convert_text(svg_document(body, defs="<style>.p { paint-order: stroke }</style>"), tmp_path / "o.pptx")
+    assert result.ok
+    assert result.stats["unsupported"] == ["stroke.paint-order"]
+    assert ConversionWarning.UNSUPPORTED_FEATURE in result.warnings
+
+
+def test_property_css_keeps_in_style_is_seen_through_property_value(converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """mix-blend-mode is not a presentation attribute: CSS resolution leaves it in the element's style attribute."""
+    def blends(root: etree._Element) -> bool:
+        return any(unsupported.property_value(e, "mix-blend-mode") not in (None, "normal") for e in root.iter())
+    monkeypatch.setattr(unsupported, "DETECTORS", {"filters.blend-modes": blends})
+    body = '<rect class="m" x="10" y="20" width="50" height="30" fill="#336699"/>'
+    result = converter.convert_text(svg_document(body, defs="<style>.m { mix-blend-mode: multiply }</style>"), tmp_path / "o.pptx")
+    assert result.ok and result.stats["unsupported"] == ["filters.blend-modes"]
+
+
+def test_property_value_reads_the_attribute_then_the_style_declaration() -> None:
+    root = etree.fromstring(svg_document('<rect paint-order="stroke" style="paint-order: fill"/><rect style="a: b; mix-blend-mode: screen"/>'
+                                         '<rect/>').encode())
+    first, second, third = root.iter(f"{SVG}rect")
+    assert unsupported.property_value(first, "paint-order") == "stroke"
+    assert unsupported.property_value(second, "mix-blend-mode") == "screen"
+    assert unsupported.property_value(third, "mix-blend-mode") is None
