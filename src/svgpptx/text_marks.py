@@ -55,6 +55,7 @@ class ParagraphPlan:
 
     align: Optional[str] = None        # a:pPr algn: l, ctr or r
     right_to_left: Optional[bool] = None  # a:pPr rtl
+    vertical: Optional[str] = None     # a:bodyPr vert for a text that runs top to bottom: eaVert, vert or wordArtVert
 
 
 Plan = Tuple[RunPlan, ParagraphPlan]

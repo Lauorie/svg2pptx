@@ -20,6 +20,7 @@ from .text_spacing import spacing_attribute
 logger = logging.getLogger(__name__)
 # PowerPoint and LibreOffice draw a run with a baseline shift at roughly this share of its nominal size.
 SCRIPT_AUTO_SHRINK = 0.62
+LINE_ASCENT, LINE_HEIGHT = 0.8, 1.5  # svg2ooxml's frame of a line: top 0.8 em above the baseline, 1.5 em high
 DEFAULT_SIZE = 1800
 MAX_SIZE = 400_000  # ST_TextFontSize  # what PowerPoint uses for a run without sz, in hundredths of a point
 
@@ -106,7 +107,7 @@ def _apply_run(properties: etree._Element, plan: RunPlan) -> None:
 def _apply_paragraph(paragraph: etree._Element, plan: ParagraphPlan) -> None:
     """Write a paragraph plan on ``a:pPr`` (created first in the paragraph when missing)."""
     if plan.align is None and plan.right_to_left is None:
-        return
+        return  # (a vertical plan always carries an alignment)
     properties = paragraph.find(f"{A}pPr")
     if properties is None:
         properties = etree.Element(f"{A}pPr")
@@ -132,6 +133,30 @@ def _rescale(shape: etree._Element, before: int, after: int) -> None:
     shift = {"ctr": (old - new) / 2, "r": old - new}.get(alignment, 0.0)
     off.set("x", str(round(float(off.get("x")) + shift)))
     ext.set("cx", str(round(new)))
+
+
+def _stand_up(shape: etree._Element, vertical: str) -> None:
+    """Turn the frame of a line into the frame of a column that runs top to bottom from the same anchor point.
+
+    svg2ooxml laid the text out as a horizontal line: left edge (centre, right edge) on x, top 0.8 em above y,
+    1.5 em high. A browser centres a vertical line on x and starts (centres, ends) it at y. The column is as wide
+    as the line was high and as long as the line was wide, and the line is centred in it (``anchor="ctr"``).
+    """
+    xfrm = shape.find(f"{P}spPr/{A}xfrm")
+    body = shape.find(f"{P}txBody/{A}bodyPr")
+    off, ext = (xfrm.find(f"{A}{name}") for name in ("off", "ext")) if xfrm is not None else (None, None)
+    if off is None or ext is None or body is None:
+        return
+    left, top, length, height = (float(node.get(name)) for node, name in ((off, "x"), (off, "y"), (ext, "cx"), (ext, "cy")))
+    properties = shape.find(f".//{A}pPr")
+    share = {"ctr": 0.5, "r": 1.0}.get(properties.get("algn") if properties is not None else None, 0.0)
+    x, y = left + share * length, top + height * LINE_ASCENT / LINE_HEIGHT
+    off.set("x", str(round(x - height / 2.0)))
+    off.set("y", str(round(y - share * length)))
+    ext.set("cx", str(round(height)))
+    ext.set("cy", str(round(length)))
+    body.set("vert", vertical)
+    body.set("anchor", "ctr")
 
 
 Box = Tuple[float, float, float, float]  # left, top, right, bottom
@@ -249,6 +274,7 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
             if group not in groups and _hugs_children(group):
                 groups[group] = depth
     for shape in marked:
+        upright: Optional[str] = None
         before = after = -1  # svg2ooxml's width estimate: 0.6 em for every character and for every run boundary
         touched = False
         for run in list(shape.iter(f"{A}r")):
@@ -265,6 +291,7 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
             for piece in pieces:
                 run_plan, paragraph_plan = _lookup(plans, piece.plan)
                 _apply_paragraph(run.getparent(), paragraph_plan)
+                upright = upright or paragraph_plan.vertical
                 planned += run_plan != EMPTY_RUN and bool(piece.text)
                 east_asian += bool(run_plan.east_asian) and bool(piece.text)
                 scripts += bool(run_plan.baseline) and bool(piece.text)
@@ -273,6 +300,8 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
             _split(run, resolved)
         if touched:
             _rescale(shape, before, after)
+        if upright is not None:
+            _stand_up(shape, upright)
     for group in sorted(groups, key=lambda item: -groups[item]):
         _refit(group)
     return MarkFixes(decoded, planned, east_asian, scripts)

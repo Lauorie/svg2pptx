@@ -15,6 +15,7 @@ from .lengths import FONT_KEYWORDS, parse_length
 TEXT_TRANSFORM = "data-s2p-text-transform"
 DECORATION_STYLE = "data-s2p-decoration-style"
 DECORATION_COLOUR = "data-s2p-decoration-color"
+ORIENTATION = "data-s2p-text-orientation"
 _STYLES = ("italic", "oblique")
 _WEIGHTS = ("bold", "bolder", "lighter")
 _VARIANTS = ("small-caps",)
@@ -24,7 +25,7 @@ _SYSTEM = ("caption", "icon", "menu", "message-box", "small-caption", "status-ba
 _ANGLE = re.compile(r"^-?[0-9.]+(deg|grad|rad|turn)$")
 _RESET = {"font-style": "normal", "font-variant": "normal", "font-weight": "normal", "font-stretch": "normal"}
 _RENAMED = {"font-variant-caps": "font-variant", "text-decoration-line": "text-decoration", "text-transform": TEXT_TRANSFORM,
-            "text-decoration-style": DECORATION_STYLE, "text-decoration-color": DECORATION_COLOUR}
+            "text-decoration-style": DECORATION_STYLE, "text-decoration-color": DECORATION_COLOUR, "text-orientation": ORIENTATION}
 
 
 def _is_size(token: str) -> bool:

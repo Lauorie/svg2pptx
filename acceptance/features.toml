@@ -1043,7 +1043,7 @@ tests = [
   "tests/test_text.py::test_text_anchor_from_a_css_class_centres_the_text",
   "tests/test_text.py::test_text_anchor_inherited_from_a_group_centres_the_text",
 ]
-note = "text-anchor start/middle/end from the attribute, the style attribute, a class/id rule, a group, nested groups or a nested svg, with the text's own value and rule-over-attribute precedence: a:pPr algn l/ctr/r and the frame's alignment edge (left, centre, right) on x within 0.06 px, top 0.8 em above y, wrap none, insets 0; every stacked line keeps it; case-insensitive keywords, invalid value = start. Known limits (not pinned as supported): an explicit text-anchor=\"inherit\" reads as start (D-candidate in tests/defects/test_text_pending.py), right-to-left scripts are mirrored (text.bidi), x lists ignore middle (text.tspan-positioning). Rendered ink position not verified in PowerPoint (frame edge only)."
+note = "text-anchor start/middle/end from the attribute, the style attribute, a class/id rule, a group, nested groups or a nested svg, with the text's own value and rule-over-attribute precedence: a:pPr algn l/ctr/r and the frame's alignment edge (left, centre, right) on x within 0.06 px, top 0.8 em above y, wrap none, insets 0; every stacked line keeps it; case-insensitive keywords, invalid value = start. An explicit text-anchor=\"inherit\" takes the parent's value (tests/features/test_text_style.py::test_the_anchor_that_applies_to_the_first_character); right-to-left text: text.bidi; lists of x: text.tspan-positioning. Rendered ink position not verified in PowerPoint (frame edge only)."
 
 [[feature]]
 id = "text.dominant-baseline"
@@ -1123,7 +1123,7 @@ tests = [
   "tests/test_text.py::test_stacked_tspans_become_one_box_per_line_in_order",
   "tests/test_text.py::test_stacked_line_with_an_inline_styled_span_stays_one_line",
 ]
-note = "Lines stacked with tspan x + dy (px or em of the text's size, accumulating), x + y, negative dy, indented source: one frame per line at (x, y_line - 0.8 em), the text's styling inherited and overridden per line, font size from a group or style sheet, an inline styled span stays a run of its line, a blank line leaves its gap and no box. Known gap: dy in em on a tspan with its own font-size uses the parent's size (D-candidate in tests/defects/test_text_pending.py)."
+note = "Lines stacked with tspan x + dy (px or em of the text's size, accumulating), x + y, negative dy, indented source: one frame per line at (x, y_line - 0.8 em), the text's styling inherited and overridden per line, font size from a group or style sheet, an inline styled span stays a run of its line, a blank line leaves its gap and no box. A dy in em on a tspan with its own font-size is em of that tspan (Chromium; tests/features/test_text_units.py)."
 
 [[feature]]
 id = "text.tspan-inline-style"
@@ -1253,7 +1253,7 @@ tests = [
   "tests/features/test_text_runs.py::test_font_style_becomes_the_italic_flag",
   "tests/features/test_text_runs.py::test_font_style_from_style_attribute_style_sheet_and_group_and_overridden_by_a_tspan",
 ]
-note = "italic and oblique give i=\"1\", normal none, from attribute, style, class or group and overridden by a tspan. Not pinned as supported: oblique with an angle (oblique 10deg) loses the slant (D-candidate in tests/defects/test_text_pending.py)."
+note = "italic and oblique give i=\"1\", normal none, from attribute, style, class or group and overridden by a tspan. Oblique with an angle (oblique 10deg, oblique -8deg) is italic too, oblique 0deg is upright (tests/features/test_text_style.py::test_oblique_is_italic); the angle itself has no DrawingML counterpart."
 
 [[feature]]
 id = "text.font-variant"
@@ -1369,30 +1369,69 @@ note = "Switching kerning off (SVG 1.1 kerning=0, CSS font-kerning:none) is not 
 [[feature]]
 id = "text.text-length"
 group = "text"
-status = "pending"
-tests = []
-note = "DEFECT: textLength (both lengthAdjust modes) is written as a:rPr spc in thousandths of a pixel (spc=19333 for textLength=200 on 7 characters, about 193 pt per character) instead of hundredths of a point (about 1450): the characters would fly apart; tests/defects/test_text_pending.py::test_text_length_stretches_the_text_to_the_stated_width."
+status = "approximate"
+tests = [
+  "tests/features/test_text_layout.py::test_text_length_is_spacing_between_the_characters",
+  "tests/features/test_text_layout.py::test_a_stretched_text_keeps_its_anchor",
+  "tests/features/test_text_layout.py::test_text_length_with_runs_letter_spacing_and_units",
+  "tests/features/test_text_layout.py::test_text_length_on_a_tspan_and_on_texts_it_cannot_stretch",
+]
+note = "textLength (on a text or a tspan; in any unit; with either lengthAdjust) is written as the spacing a browser adds: (stated length - natural advance) / (characters - 1) more after every character but the last (a:rPr spc on the runs, the last character a run of its own without it), added to an existing letter-spacing; anchor, runs and styling are kept, a scale scales it. For lengthAdjust=spacing (the default) this is Chromium's layout (probe 'textLength adds spacing between the characters': 22.03 px more after each of six characters for Abc def over 200 px; the converter writes 22.03). APPROXIMATE in two respects: (1) the natural advance comes from the tabulated metrics of Arial / Times New Roman / Courier New (svgpptx.text_metrics): exact for those faces and their metric-compatible substitutes, for another face the drawn length is off by the difference between its real advance and the tabulated one; (2) lengthAdjust=spacingAndGlyphs stretches the glyphs in a browser, which an editable run cannot do: the text has the stated length (same start and end) but its glyphs keep their natural width with the space between them instead. One character or a length of 0 leaves the text alone. svg2ooxml wrote spc in thousandths of a px (19333 where about 1650 is meant) and the glyphs flew apart."
 
 [[feature]]
 id = "text.writing-mode"
 group = "text"
-status = "pending"
-tests = []
-note = "tb, vertical-rl and vertical-lr set a:bodyPr vert (vert; vertical-lr gives vert270) and keep the characters (pins in tests/defects/test_text_pins.py). DEFECTS (tests/defects/test_text_pending.py): the frame is not turned into a tall frame centred on x starting at y (it stays 84 x 30 px right of x, Chromium draws a column centred on x from y downwards); vertical-lr reads bottom to top."
+status = "supported"
+tests = [
+  "tests/features/test_text_layout.py::test_a_vertical_text_is_a_column_from_y_centred_on_x",
+  "tests/features/test_text_layout.py::test_the_anchor_of_a_vertical_text_is_along_the_column",
+  "tests/features/test_text_layout.py::test_vertical_text_from_a_group_under_a_transform_and_with_runs",
+  "tests/features/test_text_layout.py::test_text_orientation_chooses_how_the_letters_stand",
+  "tests/features/test_text_layout.py::test_horizontal_writing_modes_are_untouched",
+]
+note = "A vertical writing-mode (tb, tb-rl, vertical-rl, vertical-lr, sideways-*; attribute, style, style sheet, group) is one frame that runs top to bottom from the text's point: as wide as a line is high (1.5 em), centred on x, starting at y (text-anchor middle / end: centred on / ending at y), bodyPr vert=\"eaVert\" (Latin letters turned 90 degrees clockwise, East Asian characters upright: CSS text-orientation mixed, the default) with the line centred in the column (anchor=\"ctr\"). Chromium's layout: characters from y = 50 down, column 89..111 for x = 100, identical for vertical-rl and vertical-lr (probes 'vertical text runs down from y, centred on x', 'vertical-lr runs down too', 'a centred vertical text'); frame asserted to 0.06 px. text-orientation: upright is vert=\"wordArtVert\" (letters stacked upright), sideways is vert=\"vert\". The length of the column is the converter's estimate of the line (0.6 em per character), which matters only for where a middle- or end-anchored column starts in a renderer whose glyphs are narrower or wider. svg2ooxml left the frame horizontal beside x and made vertical-lr read bottom to top. LibreOffice draws eaVert and vert as described (checked by eye) but not wordArtVert; PowerPoint not verified."
 
 [[feature]]
 id = "text.bidi"
 group = "text"
-status = "pending"
-tests = []
-note = "direction=rtl mirrors the anchor correctly (algn r with the frame's right edge on x for start, l for end), Hebrew/Arabic characters stay in logical order, a centred RTL text is centred (pins in tests/defects/test_text_pins.py). DEFECT: any text with Hebrew/Arabic characters gets rtl=\"1\" and a mirrored alignment although the SVG direction is ltr: text-anchor=start gives algn=r in an over-estimated frame (an Arabic line ends 76 px right of where Chromium ends it; LibreOffice shows it), end gives algn=l: tests/defects/test_text_pending.py::test_hebrew_start_anchor_is_left_aligned_at_x and siblings."
+status = "supported"
+tests = [
+  "tests/features/test_text_layout.py::test_hebrew_and_arabic_are_aligned_by_the_anchor_alone",
+  "tests/features/test_text_layout.py::test_direction_rtl_mirrors_the_anchor",
+  "tests/features/test_text_layout.py::test_right_to_left_runs_keep_their_styling_and_order",
+  "tests/features/test_text_layout.py::test_hebrew_and_arabic_characters_are_kept_in_logical_order",
+  "tests/features/test_text_layout.py::test_a_centred_right_to_left_text_is_centred_on_x",
+  "tests/features/test_text_layout.py::test_a_latin_text_with_a_hebrew_word_stays_left_to_right",
+]
+note = "Hebrew and Arabic text is kept in logical order in ordinary runs and aligned as SVG aligns it, by text-anchor and the direction property alone: in a left-to-right document (the default) start = left edge on x (algn l), middle = centred, end = right edge on x, with no rtl flag; with direction=rtl (attribute, style, group) the anchor is mirrored (start = right edge on x, algn r) and the paragraph is rtl=\"1\". Chromium: a Hebrew text with anchor start covers x..x+90, with anchor end it ends at x, a direction=rtl text ends at x (probes 'Hebrew starts at x ...', 'Hebrew with text-anchor end ...', 'direction rtl ...'); frame edges asserted to 0.06 px, mixed Latin / Hebrew and styled runs included. svg2ooxml flagged every text containing Hebrew or Arabic as right-to-left and mirrored its alignment while placing the frame for left-to-right, so the ink landed up to the frame's width away. unicode-bidi overrides are not interpreted."
 
 [[feature]]
 id = "text.text-path"
 group = "text"
-status = "pending"
-tests = []
-note = "textPath becomes a WordArt frame (a:prstTxWarp textArchUp) holding the characters (pin in tests/defects/test_text_pins.py). DEFECT: the frame is placed at about (0, -12) px, nowhere near the path (Chromium sets the text along y=100); path shape and startOffset are not used: tests/defects/test_text_pending.py::test_text_on_a_path_is_placed_on_the_path."
+status = "supported"
+tests = [
+  "tests/features/test_text_layout.py::test_text_on_a_straight_path_is_a_text_on_that_line",
+  "tests/features/test_text_layout.py::test_text_up_a_sloping_path_is_rotated_about_its_start",
+  "tests/features/test_text_layout.py::test_offsets_anchors_and_directions_on_straight_paths",
+  "tests/features/test_text_layout.py::test_runs_styling_and_a_transformed_path",
+  "tests/features/test_text_layout.py::test_text_on_a_path_is_ordinary_text_and_raises_no_warning",
+  "tests/features/test_text_layout.py::test_the_output_is_schema_valid",
+]
+note = "A text on a STRAIGHT path (textPath with href / xlink:href to a path made of collinear line segments, or with the path attribute) is an ordinary editable text frame on that line: at the point startOffset names (a length or a percentage of the path), rotated to the path's direction, aligned by the text-anchor of the textPath or the text; tspans, styling and a transform on the path are kept. Chromium: 'Straight' centred on the middle of M10 100 L200 100, 'Up hill' starting 20 px along a 45 degree path with every glyph turned by -45 degrees (probes 'text on a straight path', 'text up a straight path'); anchor point asserted to 0.1 px, rotation to 0.01 degrees. svg2ooxml produced a WordArt frame at the slide's origin. Curved paths: row text.text-path-curved."
+
+
+[[feature]]
+id = "text.text-path-curved"
+group = "text"
+status = "approximate"
+tests = [
+  "tests/features/test_text_layout.py::test_text_on_an_arc_is_cut_into_straight_pieces_along_the_arc",
+  "tests/features/test_text_layout.py::test_no_piece_leaves_the_curve_by_more_than_the_tolerance",
+  "tests/features/test_text_layout.py::test_offset_and_anchor_on_a_curve",
+  "tests/features/test_text_layout.py::test_pieces_keep_runs_styling_and_other_curves",
+  "tests/features/test_text_layout.py::test_text_on_a_path_is_ordinary_text_and_raises_no_warning",
+]
+note = "On a path that is not straight (arcs, quadratic and cubic curves, polylines with corners) a browser gives every glyph its own position and rotation; an editable DrawingML text has one straight baseline. The text is cut into the longest pieces whose baseline (the chord of the path under the piece) stays within 0.08 em of the curve; every piece is an ordinary editable text frame that starts where its first character starts on the path (startOffset in user units or per cent, text-anchor start / middle / end along the path) and is rotated to its chord; characters, order, tspans and styling are kept, a space between two pieces is the gap between them. BOUND: a piece leaves the curve by at most 0.08 em (asserted for circles of radius 20 to 300); the start of every piece is within 0.5 px of where Chromium starts that glyph for 8 px Arial on a radius-35 arc (probe 'text on an arc', ten glyphs recorded); glyphs inside a piece share the piece's rotation where a browser turns each by a few degrees more. Positions along the path come from the tabulated advances of Arial / Times New Roman / Courier New (svgpptx.text_metrics): for another face the pieces drift by the difference in advance, accumulating from the anchor. A gentle curve gives one or two frames, a tight arc one frame per two or three letters: the text is editable piece by piece, not as one string. Glyphs past the end of the path, which a browser does not draw, are kept on the extension of its last segment. svg2ooxml alone puts the text in a WordArt frame at the slide's origin."
 
 [[feature]]
 id = "text.tref"

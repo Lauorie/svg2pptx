@@ -245,6 +245,29 @@ CHUNKS: List[Tuple[str, List[float], List[float]]] = [
 TEXT_PROBES += [(f"chunks #{index}", body, {"x": xs, "y": [float(y) for y in ys]}) for index, (body, xs, ys) in enumerate(CHUNKS)]
 
 
+# --- textLength, vertical text, right-to-left text, text on a path ---------------------------------------
+STRETCHED_X = [10, 45.37, 78.52, 110.55, 138.14, 171.29, 204.44]   # "Abc def" over 200 px: 22.03 px more after each character but the last
+ON_A_LINE = '<defs><path id="p" d="M10 100 L200 100"/></defs><text font-size="20" font-family="Arial"><textPath href="#p" startOffset="50%" text-anchor="middle">Straight</textPath></text>'
+UP_HILL = '<defs><path id="p" d="M50 250 L250 50"/></defs><text font-size="20" font-family="Arial"><textPath href="#p" startOffset="20">Up hill</textPath></text>'
+ON_AN_ARC = ('<path id="c" d="M 46 102 A 35 35 0 0 1 114 102" fill="none"/><text font-size="8" font-family="Arial" text-anchor="middle">'
+             '<textPath href="#c" startOffset="50%">HERITAGE WALK</textPath></text>')
+TEXT_PROBES += [
+    ("textLength adds spacing between the characters", text(f'{ARIAL} textLength="200"', "Abc def"), {"x": STRETCHED_X, "right": 210.0}),
+    ("textLength with spacingAndGlyphs has the same length", text(f'{ARIAL} textLength="200" lengthAdjust="spacingAndGlyphs"', "Abc def"), {"left": 10.0, "length": 200.0}),
+    ("textLength squeezes", text(f'{ARIAL} textLength="40"', "Abc def"), {"left": 10.0, "right": 50.0}),
+    ("vertical text runs down from y, centred on x", text(f'{ARIAL} writing-mode="tb"', "Abc def", x=100),
+     {"x0": 100.0, "y0": 50.0, "left": 89.0, "right": 111.0, "box_top": 50.0, "box_bottom": 118.27}),
+    ("vertical-lr runs down too", text(f'{ARIAL} style="writing-mode:vertical-lr"', "Abc def", x=100), {"x0": 100.0, "y0": 50.0, "box_bottom": 118.27}),
+    ("a centred vertical text", text(f'{ARIAL} writing-mode="vertical-rl" text-anchor="middle"', "Abc def", x=100, y=100), {"box_top": 65.87, "box_bottom": 134.13}),
+    ("Hebrew starts at x in a left-to-right document", text(ARIAL, "שלום עולם", x=100), {"left": 100.0, "right": 190.11}),
+    ("Hebrew with text-anchor end ends at x", text(f'{ARIAL} text-anchor="end"', "שלום", x=100), {"left": 56.03, "right": 100.0}),
+    ("direction rtl: start is the right edge", text(f'{ARIAL} direction="rtl"', "Hello world", x=100), {"left": 1.06, "right": 100.0}),
+    ("text on a straight path", ON_A_LINE, {"x0": 70.52, "y0": 100.0}),
+    ("text on an arc", ON_AN_ARC, {"x0": 51.77, "y0": 89.41}),
+    ("text up a straight path", UP_HILL, {"x0": 64.14, "y0": 235.86, "rotation": [-45.0] * 7}),
+]
+
+
 # --- computed styling: (name, markup, what getComputedStyle reports for the text) -----------------------
 G20 = '<g font-size="20">@@</g>'
 STYLES: List[TextProbe] = [

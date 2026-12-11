@@ -7,12 +7,13 @@ For every stretch of characters the properties the converter drops are worked ou
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from lxml import etree
 
-from .css_font import TEXT_TRANSFORM
+from .css_font import ORIENTATION, TEXT_TRANSFORM
 from .geometry import tag
 from .lengths import font_size_px
 from .text_baseline import SHIFT, rise_percent
@@ -24,7 +25,7 @@ from .text_style import CAPS, DECORATION, HIDDEN
 from .text_tree import XML_SPACE, Slot, positions_glyphs, slots, texts
 
 logger = logging.getLogger(__name__)
-CONSUMED = ("letter-spacing", GAP, SHIFT, HIDDEN, DECORATION, TEXT_TRANSFORM, CAPS)  # read into the plans here; svg2ooxml must not apply its own idea of them
+CONSUMED = ("letter-spacing", GAP, SHIFT, HIDDEN, DECORATION, TEXT_TRANSFORM, CAPS, ORIENTATION)  # read into the plans here; svg2ooxml must not apply its own idea of them
 
 
 @dataclass(frozen=True)
@@ -75,9 +76,30 @@ def _rise(node: etree._Element) -> Optional[int]:
     return rise_percent(rise, font_size_px(node), SCRIPT_AUTO_SHRINK) if rise else None
 
 
-def paragraph_plan(text: etree._Element) -> ParagraphPlan:  # noqa: ARG001 - nothing at paragraph level yet
-    """The paragraph properties of a text that svg2ooxml gets wrong."""
-    return EMPTY_PARAGRAPH
+_RIGHT_TO_LEFT = re.compile("[\u0590-\u08ff\ufb1d-\ufdcf\ufdf0-\ufdff\ufe70-\ufefc]")  # Hebrew, Arabic and their presentation forms
+_VERTICAL_MODES = ("tb", "tb-rl", "tb-lr", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr")
+_ORIENTATIONS = {"upright": "wordArtVert", "sideways": "vert", "sideways-right": "vert"}
+
+
+def paragraph_plan(text: etree._Element) -> ParagraphPlan:
+    """The paragraph and frame properties of a text that svg2ooxml gets wrong.
+
+    * Direction: SVG aligns by ``text-anchor`` and ``direction`` alone. svg2ooxml marks every text that holds Hebrew
+      or Arabic as right-to-left and mirrors its alignment, although it places the frame for the SVG's direction.
+    * A vertical ``writing-mode`` runs top to bottom, whatever the side its lines would stack on; the frame is
+      stood up after conversion (``text_runs``). ``text-orientation`` chooses how the letters stand.
+    """
+    direction = (inherited(text, "direction") or "ltr").strip().lower()
+    mode = (inherited(text, "writing-mode") or "").strip().lower()
+    vertical = None
+    if mode in _VERTICAL_MODES:
+        vertical = "vert" if mode.startswith("sideways") else _ORIENTATIONS.get((inherited(text, ORIENTATION) or "").strip().lower(), "eaVert")
+    if direction != "rtl" and vertical is None and not any(_RIGHT_TO_LEFT.search(slot.characters) for slot in slots(text)):
+        return EMPTY_PARAGRAPH
+    backwards = direction == "rtl"
+    anchor = (inherited(text, "text-anchor") or "start").strip().lower()
+    align = {"middle": "ctr", "end": "l" if backwards else "r"}.get(anchor, "r" if backwards else "l")
+    return ParagraphPlan(align=align, right_to_left=backwards, vertical=vertical)
 
 
 def _strip_reserved(text: etree._Element) -> None:
@@ -112,6 +134,9 @@ def encode_texts(root: etree._Element) -> EncodeStats:
             changed = changed or characters != slot.characters
             slot.write(characters)
             planned += plan != EMPTY_RUN
+        if paragraph.right_to_left and text.get("direction") is None:
+            text.set("direction", "rtl")  # the converter places the frame for the direction it finds on the text itself
+            changed = True
         for node in text.iter():
             node.attrib.pop(XML_SPACE, None)  # nothing is left for the converter to preserve or collapse
             for name in CONSUMED:

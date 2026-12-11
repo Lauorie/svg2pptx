@@ -455,6 +455,7 @@ still exercise it). Counts are occurrences in the whole corpus.
 | `text.writing-mode` | none | — | — |
 | `text.bidi` | none | — | — |
 | `text.text-path` | yes | `textPath` ×2, attr `startOffset` ×2 | — |
+| `text.text-path-curved` | none | — | — |
 | `text.tref` | none | — | — |
 | `text.alt-glyph` | none | — | — |
 | `text.svg-fonts` | none | — | — |

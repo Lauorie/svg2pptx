@@ -30,6 +30,9 @@ from .text_marks import Plan
 from .text import split_stacked_texts, tag_rotated_texts
 from .text_baseline import resolve_baselines
 from .text_chunks import split_positioned_texts
+from .text_length import apply_text_lengths
+from .text_path import straighten_text_paths
+from .text_path_pieces import bend_text_paths
 from .text_position import resolve_text_positions
 from .text_style import normalise_text_styles
 from .text_uses import inline_text_uses
@@ -105,6 +108,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
         logger.warning("unsupported SVG features: %s", ", ".join(unsupported))
     sanitised = sanitise_numbers(root)  # after the CSS: style declarations are attributes now; before everything that reads numbers
     uses = inline_text_uses(root)  # before anything reads a text: a text drawn through <use> is an ordinary text from here on
+    uses += bend_text_paths(root) + straighten_text_paths(root)  # a text on a path is a rotated text from here on
     styles = normalise_text_styles(root)  # font sizes in px first: an em position needs them
     uses += styles.removed + styles.rewritten + styles.transformed
     uses += resolve_text_positions(root)  # and its position is in plain user units
@@ -124,6 +128,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     styled += split_positioned_texts(root)  # before the line and tspan steps: a chunk is an ordinary text
     split = split_stacked_texts(root)
     styled += normalise_whitespace(root)  # the lines split off start and end clean
+    styled += apply_text_lengths(root)  # before flattening: the tspan it adds is flattened with the rest
     styled += flatten_tspans(root)  # after splitting: the lines' inline tspans become flat runs
     baselines = resolve_baselines(root)  # before tagging: a shifted tspan would break the text into several boxes, and y moves
     scripts = baselines.runs_shifted
