@@ -81,13 +81,13 @@ def repair_package(pptx_path: Path, quirks: ConverterQuirks, text_plans: Sequenc
         names = source.namelist()
         for name in names:
             data = source.read(name)
-            if name == PRESENTATION or (name.startswith(SLIDE_PREFIX) and name.endswith(".xml")):
-                data, clamped = clamp_numbers(data)
-                values_clamped += clamped
             if name.startswith(SLIDE_PREFIX) and name.endswith(".xml"):
                 data, fixes = fix_slide(data, quirks, text_plans)
                 for field in fields(SlideFixes):
                     totals[field.name] += getattr(fixes, field.name)
+            if name == PRESENTATION or (name.startswith(SLIDE_PREFIX) and name.endswith(".xml")):
+                data, clamped = clamp_numbers(data)  # last: whatever the fixes above wrote is brought into range too
+                values_clamped += clamped
             target.writestr(name, data)
         missing_rels = ROOT_RELS not in names
         if missing_rels:

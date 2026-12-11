@@ -15,6 +15,7 @@ from lxml import etree
 
 from .bitmaps import BitmapConfig, BitmapStats, rewrite_bitmaps
 from .css import inline_css, normalise_font_weights
+from .clip_shapes import polys_in_clips_to_paths
 from .canvas import disable_empty_viewports, normalise_canvas
 from .complexity import check_drawn, check_references
 from .complexity import check_structure as check_complexity
@@ -44,6 +45,7 @@ from .transforms import normalise_transforms
 from .text_flow import flatten_tspans
 from .tspans import inherit_text_anchor
 from .unsupported import merge, run_detectors
+from .use_cycles import drop_circular_uses
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +104,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
         raise NestingTooDeepError(f"the SVG nests more than {limits.max_parse_depth} elements deep")
     check_text_depth(root, limits)  # the tspan walkers below recurse
     check_complexity(root, limits)  # before any pass that is not linear
+    circular = drop_circular_uses(root)  # before anything follows a <use>
     external = drop_external_resources(root)  # first: nothing below may see a reference the converter would fetch
     as_written, failed_first = run_detectors(root)  # before any rewrite: constructs a later step removes are still seen
     styled = inline_css(root)  # first: everything below reads plain attributes
@@ -121,6 +124,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     canvas = normalise_canvas(root)
     geometry = apply_css_geometry(root)  # CSS geometry properties become attributes, before the shape rules read them
     shapes = apply_shape_rules(root)
+    clipped = polys_in_clips_to_paths(root)  # after the shape rules have judged the points
     dashes = limit_dashes(root, limits)  # after the path data is normalised, before svg2ooxml expands the dashes
     transforms = normalise_transforms(root)
     elliptical = rounded_rects_to_paths(root)  # needs the final transforms
@@ -146,12 +150,12 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     check_limits(root, limits)
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
             or baselines.rewritten or shapes.removed or transforms.changed or elliptical or external.total or collapsed or encoded.texts_marked
-            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or viewports or chunked):
+            or dashes or sanitised.invalid or sanitised.clamped or canvas.invalid or canvas.scaled or viewports or chunked or circular or clipped):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
                                                    unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0
     text = etree.tostring(root, encoding="unicode")
     return text, PrepareStats(bitmaps, styled, markers, split, rotated, scripts, before, len(text.encode("utf-8")), recovered,
-                              unsupported, shapes.removed + viewports, shapes.truncated, shapes.rewritten + geometry,
+                              unsupported, shapes.removed + viewports + circular, shapes.truncated, shapes.rewritten + geometry + clipped,
                               rects_as_paths=elliptical, transforms_rewritten=transforms.changed,
                               transforms_ignored=transforms.ignored, shapes_invalid=shapes.invalid,
                               unsupported_check_errors=check_errors, external_dropped=external.total, groups_collapsed=collapsed,

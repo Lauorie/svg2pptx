@@ -36,6 +36,8 @@ def _numeric_entities(svg_text: str) -> str:
         return "".join(f"&#{ord(c)};" for c in character)
     return ENTITY.sub(replace, svg_text)
 
+NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")  # outside the Char production of XML 1.0
+
 
 def _to_lxml(node: ElementTree.Element) -> Optional[etree._Element]:
     """Copy an html5lib (ElementTree) subtree into lxml, dropping what lxml cannot hold (iteratively: input may nest deeply)."""
@@ -70,11 +72,16 @@ def _copy_element(node: ElementTree.Element) -> Optional[etree._Element]:
         if name == "xmlns" or name.startswith(("xmlns:", "{http://www.w3.org/2000/xmlns/}")):
             continue
         try:
-            copy.set(name, value)
+            copy.set(name, _xml_text(value))
         except ValueError:
             logger.warning("dropped malformed attribute %r", name)
-    copy.text, copy.tail = node.text, node.tail
+    copy.text, copy.tail = _xml_text(node.text), _xml_text(node.tail)
     return copy
+
+
+def _xml_text(value: Optional[str]) -> Optional[str]:
+    """The text without the characters XML cannot hold (control characters, which no browser draws either)."""
+    return NOT_XML.sub("", value) if value else value
 
 
 class InvalidSvgError(ValueError):
