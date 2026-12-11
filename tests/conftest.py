@@ -5,13 +5,13 @@ import base64
 import io
 import zipfile
 from pathlib import Path
-from typing import Callable, List, Tuple
+from typing import Callable, Iterator, List, Tuple
 
 import pytest
 from lxml import etree
 from PIL import Image
 
-from svgpptx import ConversionResult, Converter
+from svgpptx import ConversionResult, Converter, ConverterConfig, IsolationConfig
 
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -77,8 +77,16 @@ def frame(shape: etree._Element) -> Tuple[int, int, int, int]:
 
 
 @pytest.fixture(scope="session")
-def converter() -> Converter:
-    return Converter()
+def converter() -> Iterator[Converter]:
+    """The converter as deployed: conversions run in worker processes."""
+    with Converter() as shared:
+        yield shared
+
+
+@pytest.fixture(scope="session")
+def inprocess_converter() -> Converter:
+    """A converter that works inside the test process: for tests that patch the converter's own modules."""
+    return Converter(ConverterConfig(isolation=IsolationConfig(enabled=False)))
 
 
 @pytest.fixture()

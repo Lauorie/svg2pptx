@@ -41,10 +41,10 @@ def test_conversion_without_unsupported_features_reports_none(converter, tmp_pat
     assert result.to_record()["unsupported"] == []
 
 
-def test_detected_feature_is_reported_and_the_rest_is_converted(converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_detected_feature_is_reported_and_the_rest_is_converted(inprocess_converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(unsupported, "DETECTORS", {"filters.feTurbulence": has("feTurbulence")})
     target = tmp_path / "o.pptx"
-    result = converter.convert_text(svg_document(RECT, defs=TURBULENCE), target)
+    result = inprocess_converter.convert_text(svg_document(RECT, defs=TURBULENCE), target)
     assert result.ok
     assert ConversionWarning.UNSUPPORTED_FEATURE in result.warnings
     assert result.stats["unsupported"] == ["filters.feTurbulence"]
@@ -54,30 +54,30 @@ def test_detected_feature_is_reported_and_the_rest_is_converted(converter, tmp_p
     assert rect.find(f".//{A}solidFill/{A}srgbClr").get("val") == "336699"
 
 
-def test_detectors_see_the_document_before_any_rewrite(converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_detectors_see_the_document_before_any_rewrite(inprocess_converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The CSS step removes style attributes; the raw pass still reports a detector that looks for one."""
     monkeypatch.setattr(unsupported, "DETECTORS", {"css.style-attribute": lambda root: any(e.get("style") for e in root.iter())})
-    result = converter.convert_text(svg_document('<rect width="5" height="5" style="fill:#ff0000"/>'), tmp_path / "o.pptx")
+    result = inprocess_converter.convert_text(svg_document('<rect width="5" height="5" style="fill:#ff0000"/>'), tmp_path / "o.pptx")
     assert result.ok and result.stats["unsupported"] == ["css.style-attribute"]
 
 
-def test_property_set_only_by_a_style_sheet_class_rule_is_reported(converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_property_set_only_by_a_style_sheet_class_rule_is_reported(inprocess_converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A detector reading a plain attribute sees a property a <style> rule sets: the second pass runs after CSS resolution."""
     monkeypatch.setattr(unsupported, "DETECTORS", {"stroke.paint-order": lambda root: any(e.get("paint-order") for e in root.iter())})
     body = '<rect class="p" x="10" y="20" width="50" height="30" fill="#336699" stroke="#000000"/>'
-    result = converter.convert_text(svg_document(body, defs="<style>.p { paint-order: stroke }</style>"), tmp_path / "o.pptx")
+    result = inprocess_converter.convert_text(svg_document(body, defs="<style>.p { paint-order: stroke }</style>"), tmp_path / "o.pptx")
     assert result.ok
     assert result.stats["unsupported"] == ["stroke.paint-order"]
     assert ConversionWarning.UNSUPPORTED_FEATURE in result.warnings
 
 
-def test_property_css_keeps_in_style_is_seen_through_property_value(converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_property_css_keeps_in_style_is_seen_through_property_value(inprocess_converter, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """mix-blend-mode is not a presentation attribute: CSS resolution leaves it in the element's style attribute."""
     def blends(root: etree._Element) -> bool:
         return any(unsupported.property_value(e, "mix-blend-mode") not in (None, "normal") for e in root.iter())
     monkeypatch.setattr(unsupported, "DETECTORS", {"filters.blend-modes": blends})
     body = '<rect class="m" x="10" y="20" width="50" height="30" fill="#336699"/>'
-    result = converter.convert_text(svg_document(body, defs="<style>.m { mix-blend-mode: multiply }</style>"), tmp_path / "o.pptx")
+    result = inprocess_converter.convert_text(svg_document(body, defs="<style>.m { mix-blend-mode: multiply }</style>"), tmp_path / "o.pptx")
     assert result.ok and result.stats["unsupported"] == ["filters.blend-modes"]
 
 

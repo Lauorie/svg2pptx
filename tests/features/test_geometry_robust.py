@@ -25,11 +25,11 @@ def test_a_degenerate_arc_in_a_path_with_a_fill_box_does_not_fail_the_conversion
     assert result.ok and len(shapes(root)) >= 1
 
 
-def test_a_detector_that_raises_is_logged_counted_and_does_not_fail_the_conversion(converter, tmp_path, monkeypatch, caplog) -> None:
+def test_a_detector_that_raises_is_logged_counted_and_does_not_fail_the_conversion(inprocess_converter, tmp_path, monkeypatch, caplog) -> None:
     def broken(root) -> bool:
         raise ZeroDivisionError("boom")
     monkeypatch.setattr(unsupported, "DETECTORS", {"transform.css-unresolved": broken, "shapes.geometry-expression": lambda root: True})
-    result = converter.convert_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40">{SQUARE}</svg>', tmp_path / "o.pptx")
+    result = inprocess_converter.convert_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40">{SQUARE}</svg>', tmp_path / "o.pptx")
     assert result.ok
     assert result.stats["unsupported_check_errors"] == 2          # the raw pass and the post-CSS pass
     assert result.stats["unsupported"] == ["shapes.geometry-expression"]   # the other detector still ran

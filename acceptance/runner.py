@@ -79,16 +79,16 @@ def corpus_digest(svgs: Sequence[Path]) -> str:
 
 
 def _convert(svgs: Sequence[Path], out: Path) -> Dict[str, ImageRow]:
-    converter = Converter()
     rows: Dict[str, ImageRow] = {}
-    for svg in svgs:
-        result = converter.convert_file(svg, out / "pptx" / f"{svg.stem}.pptx")
-        row = ImageRow(name=svg.stem, converted=result.ok, seconds=result.seconds,
-                       error=None if result.ok else f"{result.error_code.value if result.error_code else ''}: {result.error_message}",
-                       warnings=[warning.value for warning in result.warnings],
-                       unsupported=list(result.stats.get("unsupported", [])) if result.ok else [])
-        rows[svg.stem] = row
-        logger.info("converted %s ok=%s %.1fs", svg.stem, result.ok, result.seconds)
+    with Converter() as converter:
+        for svg in svgs:
+            result = converter.convert_file(svg, out / "pptx" / f"{svg.stem}.pptx")
+            row = ImageRow(name=svg.stem, converted=result.ok, seconds=result.seconds,
+                           error=None if result.ok else f"{result.error_code.value if result.error_code else ''}: {result.error_message}",
+                           warnings=[warning.value for warning in result.warnings],
+                           unsupported=list(result.stats.get("unsupported", [])) if result.ok else [])
+            rows[svg.stem] = row
+            logger.info("converted %s ok=%s %.1fs", svg.stem, result.ok, result.seconds)
     return rows
 
 

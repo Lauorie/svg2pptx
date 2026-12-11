@@ -30,6 +30,7 @@ OPEN_CALLS = {"open", "openat", "openat2"}
 WRITE_FLAGS = ("O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC", "O_APPEND")
 NETWORK_CALLS = {"connect", "bind", "sendto", "sendmsg", "listen", "accept", "accept4"}
 HARMLESS_WRITES = ("/dev/null", "/dev/tty")
+WORKER_MEMORY = re.compile(r"^/proc/\d+/statm$")   # the converter reads the memory use of its own worker processes
 SYSTEM_READS = ("/usr/lib", "/lib", "/usr/share/fonts", "/usr/local/share/fonts", "/usr/share/locale", "/usr/share/zoneinfo",
                 "/usr/share/fontconfig", "/etc/fonts", "/etc/ld.so.cache", "/etc/localtime", "/proc/self", "/proc/meminfo",
                 "/proc/cpuinfo", "/sys/devices/system/cpu", "/sys/fs/cgroup", "/dev/urandom", "/dev/null", "/var/cache/fontconfig",
@@ -122,7 +123,8 @@ def parse_trace(lines: Sequence[str], cwd: Path, write_roots: Sequence[str],
             path = names[0]
             if writing and not _within(path, [*write_roots, *HARMLESS_WRITES]):
                 writes.append(f"{call} {path}")
-            elif not writing and path not in (str(cwd), str(ROOT)) and not _within(path, [*read_roots, *write_roots]):
+            elif (not writing and path not in (str(cwd), str(ROOT)) and not _within(path, [*read_roots, *write_roots])
+                  and not WORKER_MEMORY.match(path)):
                 reads.append(path)
         elif call in WRITE_CALLS:
             writes.extend(f"{call} {path}" for path in names if not _within(path, write_roots))

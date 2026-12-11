@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Iterable, List, Optional, Sequence
 
 from . import __version__
-from .api import Converter, ConverterConfig
+from .api import Converter, ConverterConfig, IsolationConfig
 
 logger = logging.getLogger(__name__)
 EXIT_OK, EXIT_SOME_FAILED, EXIT_NO_INPUT = 0, 1, 2
@@ -46,6 +46,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="embedded bitmap pixels kept per SVG user unit of display size (default %(default)s)")
     parser.add_argument("--max-svg-mb", type=float, default=defaults.max_svg_bytes / 2**20,
                         help="refuse SVG files larger than this many MiB (default %(default)g)")
+    parser.add_argument("--timeout-seconds", type=float, default=defaults.isolation.deadline_seconds,
+                        help="stop a conversion that runs longer than this (default %(default)g)")
+    parser.add_argument("--memory-mb", type=float, default=defaults.isolation.memory_bytes / 2**20,
+                        help="stop a conversion that needs more than this many MiB (default %(default)g)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
@@ -62,10 +66,11 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         raise SystemExit(EXIT_NO_INPUT)
     pptx_dir = args.out / "pptx"
     pptx_dir.mkdir(parents=True, exist_ok=True)
-    converter = Converter(ConverterConfig(pixels_per_unit=args.pixels_per_unit, max_svg_bytes=int(args.max_svg_mb * 2**20)))
-    logger.info("svgpptx %s, %s", __version__, converter.quirks)
+    isolation = IsolationConfig(workers=1, deadline_seconds=args.timeout_seconds, memory_bytes=int(args.memory_mb * 2**20))
+    config = ConverterConfig(pixels_per_unit=args.pixels_per_unit, max_svg_bytes=int(args.max_svg_mb * 2**20), isolation=isolation)
     done = failed = skipped = 0
-    with (args.out / "pptx_records.jsonl").open("a", encoding="utf-8") as log:
+    with Converter(config) as converter, (args.out / "pptx_records.jsonl").open("a", encoding="utf-8") as log:
+        logger.info("svgpptx %s, %s", __version__, converter.quirks)
         for svg in sources:
             target = pptx_dir / f"{svg.stem}.pptx"
             if target.exists() and not args.force:

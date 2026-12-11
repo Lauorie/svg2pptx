@@ -16,7 +16,8 @@ from svgpptx.api import Converter
 def main() -> None:
     """Run one conversion and print its record."""
     logging.disable(logging.CRITICAL)
-    result = Converter().convert_file(Path(sys.argv[1]), Path(sys.argv[2]))
+    with Converter() as converter:  # the conversion itself runs in the converter's worker processes, which strace follows
+        result = converter.convert_file(Path(sys.argv[1]), Path(sys.argv[2]))
     sys.stdout.write(json.dumps(result.to_record(), default=str) + "\n")
 
 

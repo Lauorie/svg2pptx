@@ -1,7 +1,8 @@
 """Corpus-mutation fuzzing of the converter with fixed seeds.
 
 Every case is one mutated corpus SVG converted with ``Converter.convert_file`` in a worker process. A case fails when
-the worker dies (crash), makes no progress within the deadline (hang), the converter lets an exception escape, an
+the worker dies (crash), makes no progress within the deadline or is stopped by the converter's own time limit (hang),
+is stopped by the converter's memory limit, the converter lets an exception escape, an
 ``ok`` result has no valid package, a failed result leaves a file behind, or anything else appears in the output or
 temporary directory. ``conversion_failed`` results are not failures but are collected: each is an internal error
 the converter caught, to be triaged.
@@ -25,6 +26,8 @@ from typing import Any, Dict, List, Optional, Sequence
 logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
 MAX_SEED_BYTES = 400_000     # larger corpus files are skipped as seeds: they make each case slow without adding variety
+WORKER_PREFIX = "svgpptx_worker_"   # the private directories of the converter's worker processes, removed when it is closed
+KILLED = {"timeout": "hang", "out_of_memory": "memory"}   # results of a conversion the converter had to kill, and how they count
 
 
 def seeds(corpora: Sequence[Path]) -> List[Path]:
@@ -58,9 +61,9 @@ def work(corpora: Sequence[Path], seed: int, first: int, last: int, log: Path) -
     """Run cases ``first`` .. ``last - 1`` in this process, one JSON line per event appended to ``log``."""
     logging.disable(logging.CRITICAL)
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 3000))
-    from svgpptx.api import Converter
+    from svgpptx.api import Converter, ConverterConfig, IsolationConfig
     files = seeds(corpora)
-    converter = Converter()
+    converter = Converter(ConverterConfig(isolation=IsolationConfig(workers=1)))  # cases run one after another
     with log.open("a", encoding="utf-8") as out, tempfile.TemporaryDirectory(prefix="fuzz-") as base:
         scratch = Path(tempfile.gettempdir())
         for index in range(first, last):
@@ -84,8 +87,13 @@ def work(corpora: Sequence[Path], seed: int, first: int, last: int, log: Path) -
                 event["code"] = result.error_code.value if result.error_code else None
                 if event["code"] == "conversion_failed":
                     event["message"] = (result.error_message or "")[:200]
-                leftovers = sorted({item.name for item in scratch.iterdir()} - before - {Path(base).name})
+                after = {item.name for item in scratch.iterdir()}
+                leftovers = sorted(name for name in after - before - {Path(base).name} if not name.startswith(WORKER_PREFIX))
+                if sum(name.startswith(WORKER_PREFIX) for name in after) != len(converter.worker_pids()):
+                    leftovers.append("a conversion worker's directory")  # a replaced worker brings a new one: only the count is fixed
                 problem = f"temporary files left behind: {leftovers[:3]}" if leftovers else _check(result, target, folder)
+                if event["code"] in KILLED:  # the converter stopped it; for the fuzzer that is a finding, not an outcome
+                    problem, event["kind"] = f"{KILLED[event['code']]}: stopped by the converter's own limit ({event['code']})", KILLED[event["code"]]
                 if problem:
                     event["problem"] = problem
             event["seconds"] = round(time.monotonic() - started, 3)
@@ -178,6 +186,7 @@ def summarise(slots: Sequence[Dict[str, Any]], cases: int, seed: int, out: Path)
         "cases_requested": cases, "cases_finished": len(events), "seed": seed,
         "crashes": sum(1 for event in problems if event.get("kind") == "crash" or event["problem"].startswith("exception escaped")),
         "hangs": sum(1 for event in problems if event.get("kind") == "hang"),
+        "memory_kills": sum(1 for event in problems if event.get("kind") == "memory"),
         "invariant_failures": sum(1 for event in problems if "kind" not in event and not event["problem"].startswith("exception escaped")),
         "problems": sorted(problems, key=lambda event: event["done"])[:200],
         "internal_errors": {message: {"count": len(ids), "examples": ids[:5]} for message, ids in sorted(internal.items(), key=lambda kv: -len(kv[1]))},
@@ -214,9 +223,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         return
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     summary = run(args.corpus, args.cases, min(args.workers, 8), args.seed, args.out, args.deadline)
-    logger.info(json.dumps({key: summary[key] for key in ("cases_finished", "crashes", "hangs", "invariant_failures", "outcomes",
-                                                          "seconds_p50", "seconds_max")}, ensure_ascii=False))
-    sys.exit(1 if summary["crashes"] or summary["hangs"] or summary["invariant_failures"] else 0)
+    logger.info(json.dumps({key: summary[key] for key in ("cases_finished", "crashes", "hangs", "memory_kills", "invariant_failures",
+                                                          "outcomes", "seconds_p50", "seconds_max")}, ensure_ascii=False))
+    sys.exit(1 if summary["crashes"] or summary["hangs"] or summary["memory_kills"] or summary["invariant_failures"] else 0)
 
 
 if __name__ == "__main__":

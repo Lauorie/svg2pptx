@@ -21,9 +21,9 @@ NS = "http://www.w3.org/2000/svg"
 CHILD = r"""
 import json, resource, sys, time, tempfile
 from pathlib import Path
-from svgpptx import Converter
+from svgpptx import Converter, ConverterConfig, IsolationConfig
 svg = open(sys.argv[1], encoding="utf-8").read()
-converter = Converter()
+converter = Converter(ConverterConfig(isolation=IsolationConfig(enabled=False)))  # in this process: its memory is what is measured
 before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 started = time.monotonic()
 result = converter.convert_text(svg, Path(tempfile.mkdtemp()) / "a.pptx")

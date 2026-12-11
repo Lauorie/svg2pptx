@@ -66,9 +66,11 @@ def _assert_dropped(result, target: Path, root, corrupt: int) -> None:
 
 
 @pytest.fixture()
-def run(converter, tmp_path: Path) -> Callable[[str, str], Tuple[Converted, Path]]:
+def run(request: pytest.FixtureRequest, converter, tmp_path: Path) -> Callable[[str, str], Tuple[Converted, Path]]:
     """Convert a body (with the valid picture and the rectangle appended) and return result, slide and package."""
     from conftest import slide_root, svg_document
+    if "monkeypatch" in request.fixturenames:  # a test that patches a library needs the conversion in this process
+        converter = request.getfixturevalue("inprocess_converter")
 
     def go(body: str, defs: str = "") -> Tuple:
         target = tmp_path / "out.pptx"
