@@ -101,6 +101,23 @@ MALICIOUS = {
                   '</style><rect width="10" height="10"/></svg>',
     "remote-font": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"><style>@font-face{font-family:Probe;'
                    'src:url(https://fonts.example.invalid/probe.ttf)} text{font-family:Probe}</style><text x="5" y="30">hello</text></svg>',
+    "google-fonts-import": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"><style>'
+                           '@import url(https://fonts.googleapis.com/css2?family=Roboto); text{font-family:Roboto}</style>'
+                           '<text x="5" y="30">hello</text></svg>',
+    "xml-stylesheet": '<?xml version="1.0"?><?xml-stylesheet href="https://example.invalid/a.css" type="text/css"?>'
+                      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"><rect width="10" height="10"/></svg>',
+    "link-element": '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 60">'
+                    '<link rel="stylesheet" href="https://example.invalid/a.css"/><rect width="10" height="10"/></svg>',
+    "remote-image": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">'
+                    '<image href="https://example.invalid/a.png" width="10" height="10"/><rect width="10" height="10"/></svg>',
+    "local-font-source": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"><style>@font-face{font-family:Probe;'
+                         'src:local("Arial"), local(Helvetica)} text{font-family:Probe}</style><text x="5" y="30">hello</text></svg>',
+    "hyperlink": '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 60">'
+                 '<a href="https://example.invalid/page"><rect width="10" height="10"/></a>'
+                 '<a xlink:href="http://127.0.0.1:9/x"><text x="5" y="40">link</text></a></svg>',
+    "data-font": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"><style>@font-face{font-family:Probe;'
+                 'src:url(data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMg==) format("truetype")} text{font-family:Probe}</style>'
+                 '<text x="5" y="30">hello</text></svg>',
     "external-dtd": '<?xml version="1.0"?><!DOCTYPE svg SYSTEM "http://127.0.0.1:9/svg.dtd">'
                     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"><rect width="10" height="10"/></svg>',
     "billion-laughs": '<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa">' + "".join(
@@ -109,11 +126,7 @@ MALICIOUS = {
 }
 
 
-D19 = "D19: svg2ooxml's FontFetcher (services/fonts/fetcher.py:55,133) creates ~/.cache/svg2ooxml/fonts and resolves/downloads @font-face URLs"
-
-
-@pytest.mark.parametrize("name", [pytest.param(name, marks=pytest.mark.xfail(strict=True, reason=D19))
-                                  if name in ("css-import", "remote-font") else name for name in sorted(MALICIOUS)])
+@pytest.mark.parametrize("name", sorted(MALICIOUS))
 def test_the_converter_stays_inside_its_allowance_on_hostile_input(name: str, tmp_path: Path) -> None:
     svg, out = tmp_path / f"{name}.svg", tmp_path / "out"
     svg.write_text(MALICIOUS[name], encoding="utf-8")

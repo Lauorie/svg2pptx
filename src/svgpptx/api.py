@@ -26,6 +26,7 @@ from svg2ooxml.core.pptx_exporter import SvgToPptxExporter
 
 from .bitmaps import BitmapConfig
 from .lenient import InvalidSvgError
+from .external_resources import private_font_cache
 from .package import read_slide, repair_package, summarize
 from .prepare import PrepareStats, prepare_svg
 from .slide_fixes import PROBE_SVG, ConverterQuirks, detect_quirks
@@ -60,6 +61,7 @@ class ConversionWarning(str, Enum):
     EXTERNAL_IMAGES_DROPPED = "external_images_dropped"  # images given by path/URL instead of embedded were removed
     UNREADABLE_BITMAPS = "unreadable_bitmaps"            # embedded bitmaps whose data is corrupt
     INVALID_GEOMETRY = "invalid_geometry"                # invalid shape/path/transform values: part of the drawing was dropped or left untransformed
+    EXTERNAL_FONTS_DROPPED = "external_fonts_dropped"    # web fonts / @import style sheets are never downloaded: their text uses another font
     UNSUPPORTED_FEATURE = "unsupported_feature"          # the SVG uses features the converter cannot draw; see stats["unsupported"]
 
 
@@ -114,6 +116,8 @@ def _warnings(stats: PrepareStats) -> Tuple[ConversionWarning, ...]:
         found.append(ConversionWarning.UNREADABLE_BITMAPS)
     if stats.paths_truncated or stats.shapes_invalid or stats.transforms_ignored:
         found.append(ConversionWarning.INVALID_GEOMETRY)
+    if stats.external_dropped:
+        found.append(ConversionWarning.EXTERNAL_FONTS_DROPPED)
     if stats.unsupported:
         found.append(ConversionWarning.UNSUPPORTED_FEATURE)
     return tuple(found)
@@ -210,7 +214,8 @@ class Converter:
             raise _Failure(ErrorCode.OUTPUT_NOT_WRITABLE, f"cannot write to {target.parent}: {error}") from error
         partial = Path(temporary)
         try:
-            self._exporter.convert_string(prepared, partial, source_path=label, policy_overrides=dict(POLICY_OVERRIDES))
+            with private_font_cache():  # svg2ooxml caches embedded fonts under ~/.cache otherwise
+                self._exporter.convert_string(prepared, partial, source_path=label, policy_overrides=dict(POLICY_OVERRIDES))
             repairs = repair_package(partial, self._quirks)
             summary = summarize(partial)
             if summary.shapes == 0:
@@ -240,7 +245,7 @@ class Converter:
             "shapes_removed": prepare_stats.shapes_removed, "paths_truncated": prepare_stats.paths_truncated,
             "geometry_rewritten": prepare_stats.geometry_rewritten, "rects_as_paths": prepare_stats.rects_as_paths,
             "transforms_rewritten": prepare_stats.transforms_rewritten, "transforms_ignored": prepare_stats.transforms_ignored,
-            "shapes_invalid": prepare_stats.shapes_invalid, "unsupported_check_errors": prepare_stats.unsupported_check_errors,
+            "external_fonts_dropped": prepare_stats.external_dropped, "shapes_invalid": prepare_stats.shapes_invalid, "unsupported_check_errors": prepare_stats.unsupported_check_errors,
             "root_rels_added": repairs.root_rels_added, **asdict(repairs.slides), **asdict(summary),
         }
         return stats, _warnings(prepare_stats)

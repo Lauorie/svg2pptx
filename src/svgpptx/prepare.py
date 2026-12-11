@@ -16,6 +16,7 @@ from lxml import etree
 from .bitmaps import BitmapConfig, BitmapStats, rewrite_bitmaps
 from .css import inline_css, normalise_font_weights
 from .css_geometry import apply_css_geometry
+from .external_resources import drop_external_resources
 from .lenient import parse_svg
 from .markers import inherit_markers, tag_marked_lines
 from .rounded_rects import rounded_rects_to_paths
@@ -50,6 +51,7 @@ class PrepareStats:
     transforms_ignored: int = 0   # ``transform`` attributes the grammar rejects, dropped as a browser ignores them
     shapes_invalid: int = 0       # shapes removed for an invalid value (bad token, negative size); zero sizes are not counted
     unsupported_check_errors: int = 0  # detectors that raised (their features may be used undetected)
+    external_dropped: int = 0     # web fonts and @import rules removed (svg2ooxml would fetch them; see ``external_resources``)
 
 
 def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
@@ -67,6 +69,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     """
     before = len(svg_text.encode("utf-8"))
     root, recovered = parse_svg(svg_text)
+    external = drop_external_resources(root)  # first: nothing below may see a reference the converter would fetch
     as_written, failed_first = run_detectors(root)  # before any rewrite: constructs a later step removes are still seen
     styled = inline_css(root)  # first: everything below reads plain attributes
     resolved, failed_second = run_detectors(root)  # again: properties set only by style sheets are attributes now
@@ -90,12 +93,12 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     scripts = mark_script_runs(root)  # before tagging: a shifted tspan would break the text into several boxes
     rotated = tag_rotated_texts(root)  # after splitting, so every line carries its own anchor
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
-            or shapes.removed or transforms.changed or elliptical):
+            or shapes.removed or transforms.changed or elliptical or external.total):
         return svg_text, PrepareStats(bitmaps, 0, 0, 0, 0, 0, before, before, False, unsupported,
-                                                   unsupported_check_errors=check_errors)
+                                                   unsupported_check_errors=check_errors)  # nothing changed: external_dropped is 0
     text = etree.tostring(root, encoding="unicode")
     return text, PrepareStats(bitmaps, styled, markers, split, rotated, scripts, before, len(text.encode("utf-8")), recovered,
                               unsupported, shapes.removed, shapes.truncated, shapes.rewritten + geometry,
                               rects_as_paths=elliptical, transforms_rewritten=transforms.changed,
                               transforms_ignored=transforms.ignored, shapes_invalid=shapes.invalid,
-                              unsupported_check_errors=check_errors)
+                              unsupported_check_errors=check_errors, external_dropped=external.total)

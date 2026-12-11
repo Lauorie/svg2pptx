@@ -118,11 +118,13 @@ else:
 | `external_images_dropped` | 有按路径 / URL 引用（非内嵌）的图片被去掉，画面会缺图 |
 | `unreadable_bitmaps` | 有内嵌位图的数据已损坏或被截断，无法解码；这些位图一律被去掉（不画黑块、不画占位），其余内容照常转换。统计里 `images_unreadable` 是被去掉的张数；后端应提示用户这张图缺图 |
 | `invalid_geometry` | 输入里有**无效**的几何值，画面有一部分被丢掉或没有按写的变换：路径数据中途出错（只画到出错前，`paths_truncated`）、形状因值无效被删（负宽高 / 负半径、`points` 或宽高里有坏记号，`shapes_invalid`）、`transform` 属性写法不合 SVG 语法而被忽略（如 `rotate(30deg)`，浏览器同样按没写处理，`transforms_ignored`）。合法的零尺寸、缺省宽高、零长度弧不触发（它们本来就不画，是正常的 SVG） |
+| `external_fonts_dropped` | 转换**不联网、不下载**：`@font-face` 里指向网址 / 文件的字体来源、`@import` 的样式表（如 Google Fonts 的 CSS）、SVG `<font-face-uri>` 都被去掉，使用这些字体的文字改用别的字体（内嵌的 `data:` 字体照常保留并嵌入）。统计里 `external_fonts_dropped` 是被去掉的个数 |
 
 ### 6. 输入要求
 
 - UTF-8 编码的 SVG（带 BOM 也可），每个 SVG 生成一页幻灯片，页面比例取 SVG 的 `viewBox`。
 - 位图必须以 base64 内嵌（`data:image/...;base64,`）。指向路径、`file://`、`http://` 的图片会被**直接去掉**（`stats` 里 `images_external_dropped` 计数，同时出 `external_images_dropped` 警告）。
+- 转换过程不访问网络、不在目标目录与临时目录之外写文件（含 `~/.cache`）；网络字体和 `@import` 会被去掉并出 `external_fonts_dropped` 警告。
 - 文件大小上限默认 256 MiB（内嵌位图会先被降采样）。
 
 ## 上线前要知道的
