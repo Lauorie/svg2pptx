@@ -1,4 +1,4 @@
-"""Row stroke.paint-order (pending): shapes set directly are drawn as two shapes; inherited from a group they are not. Text is reported."""
+"""Row stroke.paint-order: shapes are drawn as a stroke shape below a fill shape, set directly or inherited. Text is reported."""
 from __future__ import annotations
 
 from pathlib import Path

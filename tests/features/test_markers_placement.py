@@ -1,7 +1,7 @@
-"""Marker rows still pending: what works today (plain tests) and what does not (strict xfail, "D-candidate").
+"""Marker rows read from the slide: where markers sit, how they are turned, sized and clipped.
 
-Rows: markers.marker-mid, markers.shorthand, markers.orient, markers.sizing, markers.on-curves, markers.overflow. The last block lists defects
-found next to rows kept ``approximate`` / ``supported`` (missing marker, display:none content, opacity, use, oversized markers).
+Rows: markers.marker-mid, markers.shorthand, markers.orient, markers.sizing, markers.on-curves, markers.overflow. The last block covers
+missing markers, display:none content, opacity, use and oversized markers (rows markers.marker-end and markers.inherited).
 Expected positions are marker-space vertices mapped to the page (see ``paintkit.expected_vertices``); orientation and tips were checked in Chromium.
 """
 from __future__ import annotations
@@ -197,7 +197,7 @@ def test_overflow_visible_shows_the_whole_marker_in_the_line_colour(convert: Con
     assert any_shape_has(root, expected_vertices([(0, 1), (20, 5), (0, 9)], (250, 50), 0.0, 1.2))
 
 
-# --- defects beside rows kept supported / approximate -------------------------------------------------------
+# --- markers.marker-end / markers.inherited: beside the plain cases -------------------------------------------------------
 
 def test_a_missing_marker_draws_nothing(convert: Convert) -> None:
     _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#missing)"'))

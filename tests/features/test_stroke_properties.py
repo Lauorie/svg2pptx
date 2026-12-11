@@ -1,8 +1,8 @@
-"""Stroke rows still pending: what works today (plain tests) and what does not (strict xfail, "D-candidate").
+"""Stroke rows read from the slide: paint, width, dashes, offset, caps, joins, miter limit, pathLength.
 
 Rows: stroke.paint, stroke.width, stroke.dasharray, stroke.dashoffset, stroke.linecap, stroke.linejoin, stroke.miterlimit, stroke.path-length.
-One defect (D-S1) touches several of them: a stroke inherited from a group is lost or its style ignored as soon as the element sets
-its own stroke-width, stroke-linecap, stroke-linejoin or stroke-dasharray (also in the unmodified svg2ooxml 0.8.2).
+The last block states the cascade: a stroke that comes from a group reaches an element that sets its own stroke-width, stroke-linecap,
+stroke-linejoin or stroke-dasharray (lost in the unmodified svg2ooxml 0.8.2; resolved by ``paint_cascade``).
 """
 from __future__ import annotations
 
