@@ -14,6 +14,7 @@ cannot be expressed in DrawingML.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Iterable, Mapping
 from types import MappingProxyType
 from typing import Optional, Tuple
@@ -27,24 +28,177 @@ logger = logging.getLogger(__name__)
 
 Detector = Callable[[etree._Element], bool]
 
+
+# --- text features DrawingML cannot express (rows text.*) -------------------------------------------
+
+_SVG_NS = "http://www.w3.org/2000/svg"
+_NUMBER = re.compile(r"^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*([a-z%]*)\s*$", re.IGNORECASE)
+_SVG_FONT_ELEMENTS = frozenset({"font", "font-face", "glyph", "missing-glyph", "hkern", "vkern"})
+_NEUTRAL = frozenset({"", "normal", "none", "inherit", "initial", "unset", "revert"})
+
+
+def _named(node: etree._Element, *names: str) -> bool:
+    return isinstance(node.tag, str) and node.tag in {f"{{{_SVG_NS}}}{name}" for name in names}
+
+
+def _has_text(root: etree._Element) -> bool:
+    return any(_named(node, "text") for node in root.iter())
+
+
+def _zero_or_unparsable(value: str) -> bool:
+    """True for a length that is zero or not a length at all (``normal``, ``inherit``, garbage)."""
+    match = _NUMBER.match(value)
+    return match is None or float(value.strip().rstrip("abcdefghijklmnopqrstuvwxyz%") or 0) == 0.0
+
+
+def _rotates_glyphs(root: etree._Element) -> bool:
+    """A text or tspan with a ``rotate`` list that turns at least one glyph."""
+    for node in root.iter():
+        rotate = node.get("rotate")
+        if _named(node, "text", "tspan") and rotate and any(not _zero_or_unparsable(part) for part in re.split(r"[\s,]+", rotate.strip())):
+            return True
+    return False
+
+
+def _property_other_than(name: str, *neutral: str) -> Detector:
+    """A detector for a text property any element sets to something other than a neutral value (needs a text in the document)."""
+    allowed = _NEUTRAL | set(neutral)
+
+    def detect(root: etree._Element) -> bool:
+        if not _has_text(root):
+            return False
+        return any(isinstance(node.tag, str) and (value := property_value(node, name)) is not None and value.strip().lower() not in allowed
+                   for node in root.iter())
+    return detect
+
+
+def _word_spacing(root: etree._Element) -> bool:
+    if not _has_text(root):
+        return False
+    return any(isinstance(node.tag, str) and (value := property_value(node, "word-spacing")) is not None
+               and value.strip().lower() not in _NEUTRAL and not _zero_or_unparsable(value) for node in root.iter())
+
+
+def _kerning_off(root: etree._Element) -> bool:
+    if not _has_text(root):
+        return False
+    for node in root.iter():
+        if not isinstance(node.tag, str):
+            continue
+        spacing, font_kerning = property_value(node, "kerning"), property_value(node, "font-kerning")
+        if (spacing is not None and _NUMBER.match(spacing) and _zero_or_unparsable(spacing)) or (font_kerning or "").strip().lower() == "none":
+            return True
+    return False
+
+
+def _tref(root: etree._Element) -> bool:
+    return any(_named(node, "tref") for node in root.iter())
+
+
+def _svg_fonts(root: etree._Element) -> bool:
+    return any(_named(node, *_SVG_FONT_ELEMENTS) for node in root.iter())
+
+
+TEXT_DETECTORS: Mapping[str, Detector] = MappingProxyType({
+    "text.rotate-attribute": _rotates_glyphs,
+    "text.word-spacing": _word_spacing,
+    "text.font-stretch": _property_other_than("font-stretch", "100%"),
+    "text.font-size-adjust": _property_other_than("font-size-adjust"),
+    "text.kerning": _kerning_off,
+    "text.tref": _tref,
+    "text.svg-fonts": _svg_fonts,
+})
+
+# --- paint servers and a painting order DrawingML cannot express (rows fill.pattern, fill.mesh-gradient, stroke.paint-order) ---
+
+_PAINT_URL = re.compile(r"url\(\s*(['\"]?)#([^'\")\s]+)\1\s*\)")
+_PAINT_ORDER_ITEMS = ("fill", "stroke", "markers")
+
+
+def _paints_with_pattern(root: etree._Element) -> bool:
+    """A fill or stroke refers to a ``<pattern>``: the converter can only put a preset hatch in its place."""
+    patterns = {node.get("id") for node in root.iter() if _named(node, "pattern") and node.get("id")}
+    for node in root.iter() if patterns else ():
+        for name in ("fill", "stroke"):
+            match = _PAINT_URL.search(property_value(node, name) or "") if isinstance(node.tag, str) else None
+            if match and match.group(2) in patterns:
+                return True
+    return False
+
+
+def _mesh_gradient(root: etree._Element) -> bool:
+    """The document holds a ``meshgradient`` (SVG 2 draft), which is dropped."""
+    return any(_named(node, "meshgradient", "meshGradient") for node in root.iter())
+
+
+def _inherited(node: etree._Element, name: str) -> Optional[str]:
+    """The value an element has for an inherited property: its own, else the nearest ancestor's."""
+    for holder in (node, *node.iterancestors()):
+        value = property_value(holder, name) if isinstance(holder.tag, str) else None
+        if value is not None and value.strip().lower() != "inherit":
+            return value.strip()
+    return None
+
+
+def _stroke_first(order: str) -> bool:
+    """True when a ``paint-order`` value paints the stroke before the fill (an invalid value means normal order)."""
+    items = order.lower().split()
+    if not items or items == ["normal"] or len(set(items)) != len(items) or any(item not in _PAINT_ORDER_ITEMS for item in items):
+        return False
+    full = items + [item for item in _PAINT_ORDER_ITEMS if item not in items]
+    return full.index("stroke") < full.index("fill")
+
+
+def _text_halo(root: etree._Element) -> bool:
+    """A text with both a fill and a stroke whose ``paint-order`` paints the stroke first (a halo): a text outline is drawn over the fill."""
+    for node in root.iter():
+        if not _named(node, "text", "tspan", "textPath"):
+            continue
+        order, stroke, fill = (_inherited(node, name) for name in ("paint-order", "stroke", "fill"))
+        if order and _stroke_first(order) and (stroke or "none").lower() != "none" and (fill or "black").lower() != "none":
+            return True
+    return False
+
+
+PAINT_DETECTORS: Mapping[str, Detector] = MappingProxyType({
+    "fill.pattern": _paints_with_pattern,
+    "fill.mesh-gradient": _mesh_gradient,
+    "stroke.paint-order": _text_halo,
+})
+
 DETECTORS: Mapping[str, Detector] = MappingProxyType({
     "shapes.geometry-expression": css_geometry.unresolved,
     "transform.css-unresolved": transforms.unresolved,
+    **TEXT_DETECTORS,
+    **PAINT_DETECTORS,
 })
 
 
-def find_unsupported(root: etree._Element) -> Tuple[str, ...]:
-    """Return the ids of the unsupported features one state of a document uses.
+def run_detectors(root: etree._Element) -> Tuple[Tuple[str, ...], int]:
+    """Run every detector on one state of a document; a detector that raises is logged and counted, never fatal.
 
     Args:
         root: The parsed SVG root.
 
     Returns:
-        Feature ids, sorted (each id once).
+        The ids found (sorted, each once) and the number of detectors that failed.
     """
-    found = tuple(sorted(feature for feature, detect in DETECTORS.items() if detect(root)))
-    logger.debug("detectors found: %s", found)
-    return found
+    found, failed = [], 0
+    for feature, detect in DETECTORS.items():
+        try:
+            if detect(root):
+                found.append(feature)
+        except Exception:  # noqa: BLE001 - whatever a hostile document triggers must not fail the conversion
+            failed += 1
+            logger.exception("detector %s failed; its feature may be used undetected", feature)
+    result = tuple(sorted(found))
+    logger.debug("detectors found: %s (failed: %d)", result, failed)
+    return result, failed
+
+
+def find_unsupported(root: etree._Element) -> Tuple[str, ...]:
+    """The ids of the unsupported features one state of a document uses (see :func:`run_detectors`)."""
+    return run_detectors(root)[0]
 
 
 def merge(*found: Iterable[str]) -> Tuple[str, ...]:

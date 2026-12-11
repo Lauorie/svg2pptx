@@ -57,28 +57,8 @@ LEGACY_TOO_WEAK: Mapping[str, tuple[str, str]] = MappingProxyType({
         ("markers.marker-end", "regression guard for a neighbouring shape; asserts nothing about the arrow itself"),
     "tests/test_arrows.py::test_no_internal_tag_is_left_in_shape_descriptions":
         ("markers.marker-end", "hygiene only (no internal descr left); no geometry"),
-    "tests/test_text.py::test_text_anchor_from_a_css_class_centres_the_text":
-        ("text.anchor", "algn only; the box position around x=200 is not asserted"),
-    "tests/test_text.py::test_text_anchor_inherited_from_a_group_centres_the_text":
-        ("text.anchor", "algn only; the box position is not asserted"),
-    "tests/test_text.py::test_rotated_text_is_rotated_and_clean":
-        ("text.rotation", "rot angle only; the rotated box's position (rotation centre 100,150) is not asserted"),
-    "tests/test_text.py::test_rotated_text_keeps_its_runs":
-        ("text.rotation", "run texts and the sign of a baseline only"),
-    "tests/test_text.py::test_dy_shift_becomes_a_native_subscript_in_one_text_box":
-        ("text.sub-superscript-dy", "baseline sign only; no baseline value, run size or box position"),
     "tests/test_text.py::test_baseline_shift_super_becomes_a_native_superscript":
         ("text.baseline-shift", "baseline sign only; no value, run size or box position"),
-    "tests/test_text.py::test_no_private_marker_characters_reach_the_slide":
-        ("text.sub-superscript-dy", "hygiene only (no private-use marks left)"),
-    "tests/test_text.py::test_stacked_tspans_become_one_box_per_line_in_order":
-        ("text.tspan-lines", "order of the boxes only; their y positions (50/70/90) and x are not asserted"),
-    "tests/test_text.py::test_stacked_line_with_an_inline_styled_span_stays_one_line":
-        ("text.tspan-lines", "characters only; no box positions, no run colour/weight"),
-    "tests/test_text.py::test_nested_tspans_keep_every_character_in_reading_order":
-        ("text.tspan-inline-style", "characters only; run styling (italic, size, shift) and position not asserted"),
-    "tests/test_text.py::test_semi_bold_weight_is_bold":
-        ("text.font-weight", "one value (600 -> b=1); normal, bold and the other numeric weights not asserted"),
     "tests/test_text.py::test_dx_gap_keeps_the_words_apart_in_one_box":
         ("text.tspan-positioning", "characters only; the dx offset is not measured"),
     "tests/test_text.py::test_space_after_an_inline_span_survives_indented_source":
@@ -113,8 +93,6 @@ LEGACY_TOO_WEAK: Mapping[str, tuple[str, str]] = MappingProxyType({
         ("text.whitespace-collapse", "unit test of the rewrite step; no DrawingML"),
     "tests/test_units.py::test_preserved_whitespace_is_left_alone":
         ("text.xml-space-preserve", "unit test of the rewrite step; no DrawingML"),
-    "tests/test_units.py::test_flatten_carries_the_styling_of_outer_spans_to_inner_text":
-        ("text.tspan-inline-style", "unit test of the rewrite step; no DrawingML"),
 })
 
 
