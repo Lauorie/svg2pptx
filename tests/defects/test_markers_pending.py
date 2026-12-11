@@ -11,7 +11,7 @@ from typing import Callable, List, Sequence, Tuple
 
 import pytest
 
-from conftest import Converted, shapes
+from conftest import Converted, frame, shapes
 from features.paintkit import expected_vertices, has_vertices, outline, solid
 
 Convert = Callable[..., Converted]
@@ -55,17 +55,17 @@ def test_a_mid_marker_sits_on_every_interior_vertex(convert: Convert, points: st
     assert len(found) == 1 + len(centres)
     for head, (cx, cy) in zip(found[1:], centres, strict=True):
         assert solid(head)[0] == (0, 0, 255)
-        assert has_vertices(head, [(cx - 3.6, cy), (cx + 3.6, cy), (cx, cy - 3.6), (cx, cy + 3.6)], 0.2)
+        x, y, w, h = (value / 9525 for value in frame(head))
+        assert head.find(".//{*}prstGeom").get("prst") == "ellipse", "a circle stays a circle"
+        assert (x, y, w, h) == pytest.approx((cx - 3.6, cy - 3.6, 7.2, 7.2), abs=0.05)
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: a mid marker shape is stroked like its line (2 px outline around the 7.2 px circle); marker content does not inherit the line's stroke")
 def test_a_mid_marker_has_no_outline_of_its_own(convert: Convert) -> None:
     circle = marker('<circle cx="5" cy="5" r="3" fill="#00f"/>', ref="5 5")
     _, root = convert(polyline("50,50 150,100 250,50", 'marker-mid="url(#m)"'), defs=circle)
     assert outline(shapes(root)[1]).kind == "none"
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: a mid arrow is turned a quarter turn (tip up at a vertex whose bisector points right)")
 @pytest.mark.parametrize("points, vertex, angle", [("50,50 150,100 250,50", (150, 100), 0.0),
                                                    ("50,150 150,100 250,150", (150, 100), 0.0),
                                                    ("50,50 150,50 150,150", (150, 50), math.pi / 4)])
@@ -83,7 +83,6 @@ def test_the_marker_attribute_is_not_a_presentation_attribute_and_draws_nothing(
     assert outline(shape).head is None and outline(shape).tail is None
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: the marker shorthand in style (style=\"marker:url(#m)\") is dropped; Chromium draws start, mid and end markers")
 def test_the_marker_shorthand_in_style_sets_start_mid_and_end(convert: Convert) -> None:
     _, root = convert(polyline("50,50 150,100 250,50", 'style="marker:url(#m)"'), defs=marker(GREEN_TRIANGLE, orient="auto-start-reverse"))
     found = shapes(root)
@@ -91,7 +90,6 @@ def test_the_marker_shorthand_in_style_sets_start_mid_and_end(convert: Convert) 
     assert stroke.head is not None and stroke.tail is not None and len(found) == 2, "native start and end plus the mid marker"
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: the marker shorthand in a style sheet is dropped")
 def test_the_marker_shorthand_in_a_style_sheet(convert: Convert) -> None:
     body = '<style>.e{marker:url(#m)}</style>' + polyline("50,50 250,50", 'class="e"')
     _, root = convert(body, defs=marker(GREEN_TRIANGLE, orient="auto-start-reverse"))
@@ -108,7 +106,6 @@ def test_auto_orientation_of_an_end_marker_follows_the_line_with_the_native_end(
     assert outline(shape).tail["type"] == "triangle", "a native line end always follows the line"
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: a fixed orient (0, 90, ...) or none is ignored for a marker of the line's colour: the native end follows the line instead of keeping the angle")
 @pytest.mark.parametrize("orient, angle", [("0", 0.0), ("90", math.pi / 2), ("-45", -math.pi / 4), ("", 0.0)], ids=["0", "90", "-45", "absent"])
 def test_a_fixed_angle_is_kept(convert: Convert, orient: str, angle: float) -> None:
     extra = "" if orient else "x=\"\""
@@ -118,7 +115,6 @@ def test_a_fixed_angle_is_kept(convert: Convert, orient: str, angle: float) -> N
     assert any_shape_has(root, expected_vertices(TRI, (250, 150), angle, 1.2))
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: marker-start with orient=auto becomes a native head end, which points away from the line; the SVG arrow points along the line, into it")
 def test_marker_start_with_plain_auto_points_along_the_line(convert: Convert) -> None:
     _, root = convert(line(50, 50, 250, 50, 'marker-start="url(#m)"'), defs=marker(GREEN_TRIANGLE, orient="auto"))
     assert any_shape_has(root, expected_vertices(TRI, (50, 50), 0.0, 1.2))
@@ -139,7 +135,6 @@ def test_without_a_viewbox_the_marker_is_clipped_to_the_default_3_by_3_units(con
     assert any_shape_has(root, expected_vertices(clipped, (250, 50), 0.0, 2.0, ref=(0, 0)))
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: refX/refY are lost when the marker becomes a native end: the tip is always put on the line end, so refX=0 leaves the arrow 9 units short of where SVG draws it, refY=0 leaves it centred instead of 6 px off the line")
 @pytest.mark.parametrize("ref", ["0 5", "8 0", "4 8"])
 def test_the_reference_point_places_the_marker(convert: Convert, ref: str) -> None:
     ref_x, ref_y = (float(v) for v in ref.split())
@@ -173,7 +168,6 @@ def test_a_native_end_on_the_end_of_an_open_curve(convert: Convert, d: str) -> N
     assert outline(shape).tail["type"] == "triangle" and outline(shape).head is None
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: the end marker of a closed path or polygon is drawn at the first vertex turned 45 degrees the wrong way (and a native tail is added); SVG turns it along the bisector, -67.5 degrees here")
 @pytest.mark.parametrize("shape", ['<polygon points="50,50 150,50 150,150"', '<path d="M50 50 L150 50 L150 150 Z"'], ids=["polygon", "closed path"])
 def test_the_end_marker_of_a_closed_contour_is_at_its_start_along_the_bisector(convert: Convert, shape: str) -> None:
     angle = math.atan2(-math.sqrt(0.5), 1 - math.sqrt(0.5))
@@ -197,7 +191,6 @@ def test_overflow_visible_shows_the_whole_marker_of_another_colour(convert: Conv
     assert any_shape_has(root, expected_vertices([(0, 1), (20, 5), (0, 9)], (250, 50), 0.0, 1.2))
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: overflow=visible is ignored for a marker in the line's colour: it is replaced by a standard native head ending on the line end, 12 units short of where SVG puts the tip")
 def test_overflow_visible_shows_the_whole_marker_in_the_line_colour(convert: Convert) -> None:
     content = marker('<path d="M0 1L20 5L0 9z" fill="#c00"/>', extra='overflow="visible"')
     _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"'), defs=content)
@@ -217,13 +210,11 @@ def test_a_marker_reference_with_a_trailing_keyword_draws_nothing(convert: Conve
     assert outline(shapes(root)[0]).tail is None
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: display:none on the content of a marker is ignored (the arrow is drawn); Chromium draws nothing")
 def test_marker_content_with_display_none_draws_nothing(convert: Convert) -> None:
     _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"'), defs=marker('<path d="M0 1L9 5L0 9z" fill="#c00" display="none"/>'))
     assert outline(shapes(root)[0]).tail is None
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: the fill-opacity of marker content is lost: a half transparent arrow in the line's colour becomes an opaque native head")
 def test_a_translucent_arrow_is_not_an_opaque_native_head(convert: Convert) -> None:
     _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"'), defs=marker('<path d="M0 1L9 5L0 9z" fill="#c00" fill-opacity="0.5"/>'))
     found = shapes(root)

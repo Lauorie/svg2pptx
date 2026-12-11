@@ -26,6 +26,7 @@ class Piece:
     """One drawn segment: two points are a line, four a cubic Bézier."""
 
     points: Tuple[Point, ...]
+    continues: bool = False  # part of the same path segment as the piece before it (an arc drawn as several cubics)
 
     @property
     def start(self) -> Point:
@@ -117,7 +118,7 @@ def _arc_pieces(start: Point, rx: float, ry: float, rotation: float, large: bool
     for index in range(count):
         a, b = theta + index * step, theta + (index + 1) * step
         last = end if index == count - 1 else on(b)
-        pieces.append(Piece((start if index == 0 else on(a), on(a, handle), on(b, -handle), last)))
+        pieces.append(Piece((start if index == 0 else on(a), on(a, handle), on(b, -handle), last), index > 0))
     return pieces
 
 

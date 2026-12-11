@@ -212,7 +212,6 @@ def test_context_stroke_and_context_fill_in_a_marker_take_the_paint_of_the_line(
     assert solid(head)[0] == (0, 170, 0)
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: stroke=\"context-stroke\" inside a marker is painted black; Chromium uses the line's stroke colour")
 def test_a_context_stroke_outline_of_a_marker_shape(convert: Convert) -> None:
     body, defs = _marker_line('<path d="M0 1L9 5L0 9z" fill="#0a0" stroke="context-stroke"/>', 'fill="none" stroke="#c00" stroke-width="2"')
     _, root = convert(body, defs=defs)

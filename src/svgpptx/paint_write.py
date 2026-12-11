@@ -121,4 +121,6 @@ def write_shape(node: etree._Element, style: Mapping[str, Any], opacity: float, 
         usable = local(node) in MARKED_SHAPES and target is not None and local(target) == "marker"
         inherited += usable and node.get(name) is None
         _set(node, name, value if usable else None)
+        if usable and node.get("stroke-width") is None:  # a marker is sized by the stroke width even where no stroke is painted
+            node.set("stroke-width", fmt_number(style["stroke-width"]))
     return inherited
