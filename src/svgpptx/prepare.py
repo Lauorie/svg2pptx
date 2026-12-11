@@ -35,8 +35,7 @@ from .text import split_stacked_texts, tag_rotated_texts
 from .text_baseline import accumulate_baseline_shifts, resolve_baselines
 from .text_chunks import split_positioned_texts
 from .text_length import apply_text_lengths
-from .text_path import straighten_text_paths
-from .text_path_pieces import bend_text_paths
+from .text_path_pieces import rewrite_text_paths
 from .text_position import resolve_text_positions
 from .text_style import normalise_text_styles
 from .text_uses import inline_text_uses
@@ -78,6 +77,7 @@ class PrepareStats:
     canvas_scaled: bool = False   # a canvas larger than any slide, shrunk to fit one (``canvas``)
     groups_collapsed: int = 0     # wrapper groups nested too deep for svg2ooxml, merged into their parents (``nesting``)
     text_plans: Tuple[Plan, ...] = ()  # not a count: the table the text marks in the prepared SVG index (``text_marks``)
+    text_clipped: int = 0         # characters of texts on a path that lie off the path: a browser does not draw them, nor does the slide
     external_dropped: int = 0     # web fonts and @import rules removed (svg2ooxml would fetch them; see ``external_resources``)
 
 
@@ -118,7 +118,8 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     check_references(root, limits)  # after the CSS (a clip-path may come from a style sheet) and the caps on filter numbers
     uses = inline_text_uses(root, limits)  # before anything reads a text: a text drawn through <use> is an ordinary text from here on
     uses += accumulate_baseline_shifts(root)  # before any step flattens nested tspans
-    uses += bend_text_paths(root) + straighten_text_paths(root)  # a text on a path is a rotated text from here on
+    on_paths = rewrite_text_paths(root)  # a text on a path is a rotated text from here on
+    uses += on_paths.rewritten
     styles = normalise_text_styles(root)  # font sizes in px first: an em position needs them
     uses += styles.removed + styles.rewritten + styles.transformed
     uses += resolve_text_positions(root)  # and its position is in plain user units
@@ -161,4 +162,4 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
                               transforms_ignored=transforms.ignored, shapes_invalid=shapes.invalid,
                               unsupported_check_errors=check_errors, external_dropped=external.total, groups_collapsed=collapsed,
                               numbers_invalid=sanitised.invalid + canvas.invalid, numbers_clamped=sanitised.clamped, canvas_scaled=canvas.scaled, dashes_dropped=dashes,
-                              text_plans=encoded.plans)
+                              text_plans=encoded.plans, text_clipped=on_paths.clipped)

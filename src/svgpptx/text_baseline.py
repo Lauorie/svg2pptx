@@ -68,7 +68,7 @@ def _lowered(node: etree._Element, own_only: bool = False) -> float:
     return em * font_size_px(node)
 
 
-def _raised(node: etree._Element) -> float:
+def raised(node: etree._Element) -> float:
     """The ``baseline-shift`` an element declares itself, in user units upwards."""
     value = (node.get("baseline-shift") or "").strip().lower()
     size = font_size_px(node)
@@ -92,7 +92,7 @@ def accumulate_baseline_shifts(root: etree._Element) -> int:
     """
     changed = 0
     for text in texts(root):
-        own = {node: _raised(node) for node in text.iterdescendants() if isinstance(node.tag, str) and node.get("baseline-shift")}
+        own = {node: raised(node) for node in text.iterdescendants() if isinstance(node.tag, str) and node.get("baseline-shift")}
         for node, shift in own.items():
             outer = 0.0
             for ancestor in node.iterancestors():
@@ -107,12 +107,12 @@ def accumulate_baseline_shifts(root: etree._Element) -> int:
 
 def rebase_shifts(line: etree._Element) -> None:
     """After a shifted tspan has become a text of its own: take its shift out of the sums its inner tspans carry."""
-    outer = _raised(line)
+    outer = raised(line)
     if abs(outer) <= EPSILON:
         return
     for node in line.iterdescendants():
         if isinstance(node.tag, str) and node.get("baseline-shift"):
-            node.set("baseline-shift", fmt_number(_raised(node) - outer))
+            node.set("baseline-shift", fmt_number(raised(node) - outer))
 
 
 def _flat(text: etree._Element) -> bool:
@@ -133,7 +133,7 @@ def _rises(text: etree._Element, offsets: List[float], text_lowered: float) -> L
     down = 0.0
     for child, offset in zip(list(text), offsets, strict=True):
         down += offset
-        rise = -down + _raised(child) + text_lowered - _lowered(child)
+        rise = -down + raised(child) + text_lowered - _lowered(child)
         for name in ("dy", "baseline-shift", "alignment-baseline", "dominant-baseline"):
             child.attrib.pop(name, None)
         if (child.text or "").strip():
@@ -163,7 +163,7 @@ def resolve_baselines(root: etree._Element) -> BaselineStats:
             continue
         offsets = _offsets(text) if _flat(text) else None
         lowered = _lowered(text)
-        delta = lowered - _raised(text)
+        delta = lowered - raised(text)
         rises = _rises(text, offsets, lowered) if offsets is not None else []
         if rises and not (text.text or "").strip():
             delta -= rises[0][1]

@@ -60,6 +60,8 @@ def warnings_of(stats: PrepareStats) -> List[ConversionWarning]:
         found.append(ConversionWarning.UNREADABLE_BITMAPS)
     if stats.paths_truncated or stats.shapes_invalid or stats.transforms_ignored or stats.numbers_invalid:
         found.append(ConversionWarning.INVALID_GEOMETRY)
+    if stats.text_clipped:
+        found.append(ConversionWarning.TEXT_CLIPPED)
     if stats.unsupported:
         found.append(ConversionWarning.UNSUPPORTED_FEATURE)
     return found
@@ -166,7 +168,7 @@ class Engine:
             "css_styled": prepare_stats.css_styled, "markers_inherited": prepare_stats.markers_inherited,
             "texts_split": prepare_stats.texts_split, "texts_rotation_tagged": prepare_stats.texts_rotated,
             "script_runs_marked": prepare_stats.script_runs, "xml_recovered": prepare_stats.xml_recovered,
-            "unsupported": list(prepare_stats.unsupported),
+            "unsupported": list(prepare_stats.unsupported), "text_clipped": prepare_stats.text_clipped,
             "shapes_removed": prepare_stats.shapes_removed, "paths_truncated": prepare_stats.paths_truncated,
             "geometry_rewritten": prepare_stats.geometry_rewritten, "rects_as_paths": prepare_stats.rects_as_paths,
             "transforms_rewritten": prepare_stats.transforms_rewritten, "transforms_ignored": prepare_stats.transforms_ignored,

@@ -100,3 +100,45 @@ NESTED_SHIFTS = [   # (inner markup after "A", y of A B C D in Chromium at y = 5
 ]
 FIX1_PROBES += [(f"nested baseline-shift #{index}", f'<text x="10" {T}>A{inner}</text>', {"y": ys}) for index, (inner, ys) in enumerate(NESTED_SHIFTS)]
 FIX1_PROBES += [("baseline-shift on the text and on a tspan", f'<text x="10" {T} baseline-shift="5">A<tspan baseline-shift="5">B</tspan></text>', {"y": [45.0, 40.0]})]
+
+# --- T4 / T5 / T6 / T10: text on a path ---------------------------------------------------------------------------
+LINE = '<path id="p" d="M50 100 H350" fill="none"/>'            # 300 long
+SHORT_LINE = '<path id="p" d="M50 100 H150" fill="none"/>'      # 100 long
+ARC = '<path id="p" d="M60 200 A140 140 0 0 1 340 200" fill="none"/>'   # a half circle of radius 140 over (200, 200)
+
+
+def on_path(path: str, text_attributes: str = "", path_attributes: str = "", content: str = "Abc def") -> str:
+    """A 20 px Arial text on a path."""
+    return f'{path}<text font-size="20" font-family="Arial" {text_attributes}><textPath href="#p" {path_attributes}>{content}</textPath></text>'
+
+
+LONG = "The quick brown fox jumps over"
+ARC_LABEL = on_path(ARC, content="Text along an arc")
+UNKERNED_LABEL = on_path(ARC, content="bent along an arc")   # no kerned pair: the tabulated advances are Chromium's ("Te" in "Text" is kerned by 2.2 px)
+UNKERNED_STARTS = {"bent ": (59.89, 200.05), "along ": (66.91, 156.21), "an arc": (93.52, 108.93)}   # Chromium's start of b, a(long), a(n)
+FIX1_PROBES += [
+    ("textPath: dy of the text lifts it off a line", on_path(LINE, 'dy="-10"'), {"x0": 50.0, "y0": 90.0}),
+    ("textPath: dx and dy of the text", on_path(LINE, 'dx="20" dy="5"'), {"x0": 70.0, "y0": 105.0}),
+    ("textPath: x of the text moves along the path, y is ignored", on_path(LINE, 'x="30" y="77"'), {"x0": 80.0, "y0": 100.0}),
+    ("textPath: dx and dy on the textPath are ignored", on_path(LINE, "", 'dx="5" dy="-10"'), {"x0": 50.0, "y0": 100.0}),
+    ("textPath: dy on an arc is at right angles to it", on_path(ARC, 'dy="-5"'), {"x0": 54.85, "y0": 199.81}),
+    ("textPath: dx on an arc runs along it", on_path(ARC, 'dx="15"'), {"x0": 60.64, "y0": 185.04}),
+    ("textPath: dx and dy of a tspan inside", on_path(LINE, content='ab<tspan dy="5" dx="10">cd</tspan>ef'),
+     {"x": [50.0, 61.12, 82.25, 92.25, 103.38, 114.5], "y": [100.0, 100.0, 105.0, 105.0, 105.0, 105.0]}),
+    ("textPath side=right on a line: from the end, upside down", on_path(LINE, "", 'side="right"'), {"x0": 350.0, "y0": 100.0, "rotation": [180.0] * 7}),
+    ("textPath side=right centred 50 from the end", on_path(LINE, "", 'side="right" startOffset="50" text-anchor="middle"'),
+     {"x0": 333.92, "end": [320.58, 309.45, 299.45, 293.89, 282.77, 271.64, 266.08]}),
+    ("textPath side=right on an arc", on_path(ARC, "", 'side="right"'), {"x0": 340.16, "y0": 200.05}),
+    ("textPath: glyphs past the end are not drawn", on_path(SHORT_LINE, content=LONG),
+     {"x": [50.0, 62.22, 73.34, 84.47, 90.03, 101.16, 112.28, 116.73, 126.73, 136.73, 142.3] + [0.0] * 19}),
+    ("textPath: glyphs in front of the start are not drawn", on_path(SHORT_LINE, "", 'startOffset="-20"', "The quick"),
+     {"x": [0.0, 0.0, 53.34, 64.47, 70.03, 81.16, 92.28, 96.73, 106.73]}),
+    ("textPath: a centred text loses both ends", on_path(SHORT_LINE, "", 'text-anchor="middle" startOffset="50%"', "The quick brown fox"),
+     {"x": [0.0] * 4 + [50.51, 61.63, 72.76, 77.21, 87.21, 97.21, 102.77, 113.9, 120.57, 131.7] + [0.0] * 5}),
+    ("textPath on an arc: starts of the words", ARC_LABEL, {"x": [59.91, 60.24, 61.5, 63.41, 64.76, 66.22, 70.04, 71.67, 76.55, 82.2, 88.67, 92.07, 99.51, 107.64, 111.85, 120.8, 126.39]}),
+    ("textPath on an arc, no kerned pair", UNKERNED_LABEL, {"x": [59.89, 60.33, 61.65, 63.93, 65.35, 66.91, 70.89, 72.6, 77.63, 83.44, 90.05, 93.52, 101.1, 109.34, 113.61, 122.68, 128.31]}),
+    ("textPath: an end-anchored text loses its beginning", on_path(SHORT_LINE, "", 'text-anchor="end" startOffset="100%"', "The quick brown fox"),
+     {"x": [0.0] * 8 + [47.69, 57.69, 63.25, 74.38, 81.05, 92.17, 106.62, 117.75, 123.31, 128.88, 140.0]}),
+    ("textPath: the transforms of the path's ancestors do not count", '<g transform="translate(100 50)"><path id="p" d="M50 100 H350" fill="none" transform="translate(0 30)"/></g>'
+     '<text font-size="20" font-family="Arial"><textPath href="#p" startOffset="10">Abc def</textPath></text>', {"x0": 60.0, "y0": 130.0}),
+]

@@ -122,7 +122,7 @@ else:
 `css_styled`、`markers_inherited`、`texts_split`、`texts_rotation_tagged`、`script_runs_marked`、`xml_recovered`、`root_rels_added`；
 `line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`、`text_runs_decoded`、`text_runs_planned`、`east_asian_runs`（文字修正，见下表）；
 几何改写（按浏览器的画法处理形状与路径）：`shapes_removed`（浏览器不会画的形状，如负宽高、零尺寸、`points` 含坏记号，转换前已删掉）、`paths_truncated`（路径数据中途出错，只画到出错前，与浏览器一致；这是输入有问题的信号，想提示用户时看这个键）、`geometry_rewritten`、`rects_as_paths`（非等比缩放下的圆角矩形改写为带椭圆弧的路径）、`transforms_rewritten`（CSS `transform` / `transform-origin` 等折算成一个矩阵）、`transforms_ignored`（写法无效而被忽略的 `transform` 属性）、`shapes_invalid`（`shapes_removed` 中因值无效而删的部分，不含合法的零尺寸）、`unsupported_check_errors`（出错的不支持特性检测器个数；检测器报错不会让转换失败，但对应特性可能漏报）；
-输入防护：`unsupported`（用到的不支持特性名单）、`external_fonts_dropped`（被去掉的网络字体 / `@import` 个数，只是统计、不出警告）、`groups_collapsed`（合并掉的包装 `<g>`）、`numbers_invalid`、`numbers_clamped`、`canvas_scaled`（画布超过幻灯片上限被整体缩小）、`dashes_dropped`（过密或无效的虚线改画实线的条数）、`values_clamped`（包内被夹回 DrawingML 取值范围的整数个数）。
+输入防护：`unsupported`（用到的不支持特性名单）、`text_clipped`（路径文字中落在路径之外、未画出的字符数，见同名警告）、`external_fonts_dropped`（被去掉的网络字体 / `@import` 个数，只是统计、不出警告）、`groups_collapsed`（合并掉的包装 `<g>`）、`numbers_invalid`、`numbers_clamped`、`canvas_scaled`（画布超过幻灯片上限被整体缩小）、`dashes_dropped`（过密或无效的虚线改画实线的条数）、`values_clamped`（包内被夹回 DrawingML 取值范围的整数个数）。
 （完整名单以 `engine.py` 里 `Engine.convert()` 写出的 `stats` 为准；测试 `tests/test_readme.py` 核对本节、错误码表和警告表没有漏项。）
 
 `error_code`（`svgpptx.ErrorCode`）：
@@ -149,6 +149,7 @@ else:
 | `external_images_dropped` | 有按路径 / URL 引用（非内嵌）的图片被去掉，画面会缺图 |
 | `unreadable_bitmaps` | 有内嵌位图的数据已损坏或被截断，无法解码；这些位图一律被去掉（不画黑块、不画占位），其余内容照常转换。统计里 `images_unreadable` 是被去掉的张数；后端应提示用户这张图缺图 |
 | `invalid_geometry` | 输入里有**无效**的几何值，画面有一部分被丢掉或没有按写的变换：路径数据中途出错（只画到出错前，`paths_truncated`）、形状因值无效被删（负宽高 / 负半径、`points` 或宽高里有坏记号，`shapes_invalid`）、`transform` 属性写法不合 SVG 语法而被忽略（如 `rotate(30deg)`，浏览器同样按没写处理，`transforms_ignored`）。合法的零尺寸、缺省宽高、零长度弧不触发（它们本来就不画，是正常的 SVG） |
+| `text_clipped` | 沿路径排的文字（`textPath`）有一部分落在路径之外（起点之前或终点之后）。浏览器不画这些字，转换结果里也不画，但**不会悄悄丢掉**：统计里 `text_clipped` 是没画的字符数。对用户：这条曲线文字被路径长度截断了，原图在浏览器里也是这样；要显示全，请加长路径或缩小字号 |
 | `unsupported_feature` | SVG 用到了转换器画不出来的特性（名单在统计的 `unsupported` 里，如 `word-spacing`）；其余内容照常转换，这些特性对应的画面会与浏览器不同，建议提示用户核对 |
 
 ### 6. 输入要求

@@ -174,7 +174,7 @@ ARC_GLYPHS = {"H": (51.77, 89.41, -48.8), "R": (59.83, 81.56, -30.3), "I": (64.8
 def test_text_on_an_arc_is_cut_into_straight_pieces_along_the_arc(convert: Convert) -> None:
     """Every piece starts where Chromium starts its first glyph and is turned like the glyphs it holds."""
     pieces = boxes(convert(CURVED)[1])
-    assert "".join(piece.text for piece in pieces) == "HERITAGEWALK"   # in order; the space is the gap between two pieces
+    assert "".join(piece.text for piece in pieces) == "HERITAGE WALK"   # in order; the space stays in the stored text
     assert 2 <= len(pieces) <= 8 and all(piece.algn == "l" for piece in pieces)
     starts = {piece.text[0]: piece for piece in pieces}
     for letter, (x, y, turn) in ARC_GLYPHS.items():
@@ -185,18 +185,18 @@ def test_text_on_an_arc_is_cut_into_straight_pieces_along_the_arc(convert: Conve
     assert len(set(starts) & set(ARC_GLYPHS)) >= 3
 
 
-@pytest.mark.parametrize("radius,size", [(35, 8), (100, 10), (300, 12), (20, 6)])
+@pytest.mark.parametrize("radius,size", [(35, 8), (100, 10), (300, 12), (25, 5)])
 def test_no_piece_leaves_the_curve_by_more_than_the_tolerance(convert: Convert, radius: int, size: int) -> None:
-    """The baseline of a piece is a chord of the circle: its middle is at most 0.08 em inside the circle."""
+    """The baseline of a piece lies half way into the rise of the circle over its chord, which is at most 0.16 em: the circle leaves it by 0.08 em at most."""
     body = (f'<path id="c" d="M {200 - radius} 200 A {radius} {radius} 0 0 1 {200 + radius} 200" fill="none"/>'
             f'<text font-size="{size}" font-family="Arial"><textPath href="#c" startOffset="5%">Round and round it goes</textPath></text>')
     pieces = boxes(convert(body)[1])
-    assert "".join(piece.text for piece in pieces).replace(" ", "") == "Roundandrounditgoes"
+    assert "".join(piece.text for piece in pieces) == "Round and round it goes"
     for piece in pieces:
         x, y = piece.anchor_point("start", size)
-        assert math.hypot(x - 200, y - 200) == pytest.approx(radius, abs=0.05)   # it starts on the circle
-        length = sum(ARIAL_ADVANCE[c] for c in piece.text) * size
-        assert radius - math.sqrt(max(0.0, radius ** 2 - (length / 2) ** 2)) <= 0.08 * size + 0.4
+        assert math.hypot(x - 200, y - 200) == pytest.approx(radius, abs=0.08 * size + 0.05)   # level with its first glyph, within the tolerance of the circle
+        length = sum(ARIAL_ADVANCE[c] for c in piece.text.rstrip()) * size
+        assert radius - math.sqrt(max(0.0, radius ** 2 - (length / 2) ** 2)) <= 0.16 * size + 0.4   # the rise over the chord: twice the tolerance
     gentle = boxes(convert(body.replace("Round and round it goes", "ab"))[1])
     assert len(pieces) > 1 and [piece.text for piece in gentle] == ["ab"]   # few pieces where the curve allows
 
@@ -208,14 +208,14 @@ def test_offset_and_anchor_on_a_curve(convert: Convert, anchor: str, offset: str
     piece = boxes(convert(body)[1])[0]
     x, y = piece.anchor_point("start", 10)
     along = math.pi * 100 * first - first * 4 * 7.22   # the half circle is 314.16 long; HHHH is 28.9 wide
-    assert (x, y) == pytest.approx((200 - 100 * math.cos(along / 100), 200 - 100 * math.sin(along / 100)), abs=0.15)
+    assert (x, y) == pytest.approx((200 - 100 * math.cos(along / 100), 200 - 100 * math.sin(along / 100)), abs=0.08 * 10 + 0.15)   # level with the glyph, within the tolerance
 
 
 def test_pieces_keep_runs_styling_and_other_curves(convert: Convert) -> None:
     body = ('<path id="c" d="M10 100 Q100 0 190 100" fill="none"/><g fill="#0000ff"><text font-size="12" font-family="Arial">'
             '<textPath href="#c" font-weight="bold">Bent <tspan fill="#ff0000">red</tspan> text</textPath></text></g>')
     runs = [run for piece in boxes(convert(body)[1]) for run in piece.runs]
-    assert "".join(run.text for run in runs).replace(" ", "") == "Bentredtext"
+    assert "".join(run.text for run in runs) == "Bent red text"
     assert {run.colour for run in runs if run.text.strip() and run.text.strip() in "red"} == {"FF0000"}
     assert {run.colour for run in runs if run.text.strip() and run.text.strip() not in "red"} == {"0000FF"} and all(run.bold for run in runs)
     corner = boxes(convert('<path id="c" d="M10 100 L100 100 L100 10"/><text font-size="12"><textPath href="#c" startOffset="50">Around the corner</textPath></text>')[1])

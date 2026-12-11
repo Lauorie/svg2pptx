@@ -1,9 +1,10 @@
 """Text on a path (``<textPath>``): the geometry of the path, and texts on straight paths.
 
 DrawingML text runs along a straight baseline. A text on a straight path is therefore exact: it becomes an ordinary
-text at the point of the path its ``startOffset`` names, rotated to the path's direction, aligned by its anchor.
-Curved paths are handled before this step (``text_path_pieces``). svg2ooxml on its own puts a "WordArt" frame at
-the origin of the slide.
+text at the point of the path its ``startOffset`` names, rotated to the path's direction, aligned by its anchor
+(``text_path_pieces.rewrite_text_paths``). Curved paths become straight pieces (``text_path_pieces``); where the
+characters lie is worked out in ``text_path_layout``. svg2ooxml on its own puts a "WordArt" frame at the origin of
+the slide.
 """
 from __future__ import annotations
 
@@ -12,15 +13,13 @@ from typing import List, Optional, Tuple
 
 from lxml import etree
 
-from .geometry import XLINK_HREF, apply, element_matrix, tag
-from .lengths import fmt_number, parse_length, to_user_units
+from .geometry import XLINK_HREF, apply, parse_transform, tag
 from .path_data import Segment, parse_path
 from .text_tree import is_drawn
 
 Point = Tuple[float, float]
 STEPS = 128             # samples per curve segment (a polyline this fine leaves a circle by 0.008 % of its radius)
 STRAIGHT_TOLERANCE = 0.01  # share of the path's length a point may lie off the chord for the path to count as straight
-_TEXT_ATTRIBUTES = ("startOffset", "href", XLINK_HREF, "path", "method", "spacing", "side", "id")
 
 
 def _cubic(p0: Point, p1: Point, p2: Point, p3: Point) -> List[Point]:
@@ -106,6 +105,7 @@ def polyline(segments: Tuple[Segment, ...]) -> List[Point]:
 
 
 def path_length(points: List[Point]) -> float:
+    """The length of a polyline."""
     return sum(math.dist(a, b) for a, b in zip(points, points[1:]))
 
 
@@ -134,14 +134,18 @@ def point_at(points: List[Point], distance: float) -> Tuple[Point, float]:
 
 
 def path_points(text_path: etree._Element, root: etree._Element) -> Optional[List[Point]]:
-    """The polyline a ``textPath`` runs along, in the text's coordinates; None when it names no usable path."""
+    """The polyline a ``textPath`` runs along, in the text's coordinates; None when it names no usable path.
+
+    The path is taken with its own ``transform`` but without those of its ancestors: it is drawn in the user space of
+    the text (Chromium: a path inside ``<g transform="translate(100 50)">`` puts its text where the bare path would).
+    """
     data, matrix = text_path.get("path"), None
     if data is None:
         reference = (text_path.get("href") or text_path.get(XLINK_HREF) or "").strip()
         target = next((node for node in root.iter(tag("path")) if node.get("id") == reference[1:]), None) if reference.startswith("#") else None
         if target is None:
             return None
-        data, matrix = target.get("d") or "", element_matrix(target)
+        data, matrix = target.get("d") or "", parse_transform(target.get("transform"))  # the path's own transform only (SVG, Chromium)
     points = polyline(parse_path(data).segments)
     if matrix is not None:
         points = [apply(matrix, x, y) for x, y in points]
@@ -149,44 +153,8 @@ def path_points(text_path: etree._Element, root: etree._Element) -> Optional[Lis
 
 
 def single_text_path(text: etree._Element) -> Optional[etree._Element]:
+    """The ``textPath`` of a text that holds nothing else, or None."""
     children = [child for child in text if isinstance(child.tag, str) and is_drawn(child)]
     if len(children) != 1 or children[0].tag != tag("textPath") or (text.text or "").strip() or (children[0].tail or "").strip():
         return None
     return children[0]
-
-
-def straighten_text_paths(root: etree._Element) -> int:
-    """Rewrite every text that is one ``textPath`` as a rotated plain text on the path. Returns texts rewritten."""
-    rewritten = 0
-    for text in list(root.iter(tag("text"))):
-        text_path = single_text_path(text)
-        points = path_points(text_path, root) if text_path is not None else None
-        if text_path is None or points is None:
-            continue
-        total = path_length(points)
-        offset = parse_length(text_path.get("startOffset") or "0")
-        if offset is None:
-            distance = 0.0
-        elif offset[1] == "%":
-            distance = total * offset[0] / 100.0
-        else:
-            distance = to_user_units(text_path, text_path.get("startOffset")) or 0.0
-        (x, y), angle = point_at(points, distance)
-        for key, value in text_path.attrib.items():
-            if key not in _TEXT_ATTRIBUTES:
-                text.set(key, value)  # the textPath's own styling (and anchor) wins over the text's
-        for name in ("x", "y", "dx", "dy", "rotate"):
-            text.attrib.pop(name, None)
-        text.set("x", fmt_number(round(x, 4)))
-        text.set("y", fmt_number(round(y, 4)))
-        if abs(angle) > 1e-9:
-            turn = f"rotate({fmt_number(round(angle, 4))} {fmt_number(round(x, 4))} {fmt_number(round(y, 4))})"
-            text.set("transform", f"{text.get('transform')} {turn}" if text.get("transform") else turn)
-        text.text = text_path.text
-        position = text.index(text_path)
-        for child in list(text_path):
-            text.insert(position, child)
-            position += 1
-        text.remove(text_path)
-        rewritten += 1
-    return rewritten

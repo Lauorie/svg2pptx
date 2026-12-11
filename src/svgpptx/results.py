@@ -29,6 +29,7 @@ class ConversionWarning(str, Enum):
     EXTERNAL_IMAGES_DROPPED = "external_images_dropped"  # images given by path/URL instead of embedded were removed
     UNREADABLE_BITMAPS = "unreadable_bitmaps"            # embedded bitmaps whose data is corrupt
     INVALID_GEOMETRY = "invalid_geometry"                # invalid shape/path/transform values: part of the drawing was dropped or left untransformed
+    TEXT_CLIPPED = "text_clipped"                        # characters of a text on a path lie off the path and are not drawn (as in a browser); see stats["text_clipped"]
     UNSUPPORTED_FEATURE = "unsupported_feature"          # the SVG uses features the converter cannot draw; see stats["unsupported"]
 
 
