@@ -1241,9 +1241,20 @@ note = "text-decoration underline, line-through and both (attribute or style, wi
 [[feature]]
 id = "text.letter-spacing"
 group = "text"
-status = "pending"
-tests = []
-note = "letter-spacing in px, pt, plain numbers, negative, from style or on the text (the corpus form): a:rPr spc = px x 0.75 x 100 (3 px -> 225, -0.5 px -> -38), normal none (pins in tests/defects/test_text_pins.py). DEFECTS: em is resolved against 16 px instead of the font size (0.1em of 20 px gives 120, expected 150); letter-spacing set on a group is not inherited: tests/defects/test_text_pending.py::test_letter_spacing_in_em_uses_the_font_size, ::test_letter_spacing_inherited_from_a_group."
+status = "supported"
+tests = [
+  "tests/features/test_text_spacing.py::test_letter_spacing_as_chromium_computes_it",
+  "tests/features/test_text_spacing.py::test_each_run_has_its_own_spacing",
+  "tests/features/test_text_spacing.py::test_letter_spacing_on_tspans",
+  "tests/features/test_text_spacing.py::test_the_forms_of_the_official_corpus",
+  "tests/features/test_text_spacing.py::test_spacing_scales_with_the_text",
+  "tests/features/test_text_spacing.py::test_spacing_in_a_larger_rendered_document_and_under_rotation",
+  "tests/features/test_text_spacing.py::test_spacing_keeps_the_alignment_point",
+  "tests/features/test_text_spacing.py::test_spacing_on_stacked_lines_and_sub_superscripts",
+  "tests/features/test_text_spacing.py::test_the_ex_unit_is_taken_as_half_an_em",
+  "tests/features/test_text_spacing.py::test_extreme_spacing_stays_inside_the_schema",
+]
+note = "letter-spacing becomes a:rPr spc = px x 0.75 x 100 on every run (3 px -> 225, -0.5 px -> -38; 0 and normal write none), computed as Chromium computes the property: px, pt, mm and plain numbers; em and % of the font size of the element that declares it (0.1em of 20 px = 2 px; a group's 0.5em at its own 10 px = 5 px); inherited from groups; set by attribute, style or style sheet; on a tspan (each run its own value, also 0 inside a spaced text); an invalid value is no declaration (the parent's applies); scaled with the text under a transform; clamped to the schema's +-4000 pt. Chromium's character positions reproduce every expected value (chromium_text_probes.LETTER_SPACING, SPACING_PER_RUN). ex is taken as 0.5 em (Arial: 0.53 em, 6 % off). svg2ooxml read the property only on the text element and em against a fixed size; the value now travels as a share of the font size (svgpptx.text_spacing). Not verified in PowerPoint: a browser counts the spacing after the last character in the anchor (an end-anchored text ends one spacing before x, chromium probe 'letter spacing and text-anchor end'); LibreOffice does not, so there the ink of an end-anchored spaced text sits one spacing (a centred one half a spacing) further right."
 
 [[feature]]
 id = "text.word-spacing"

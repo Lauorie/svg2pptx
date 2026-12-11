@@ -30,7 +30,8 @@ from .text_marks import Plan
 from .text import mark_script_runs, split_stacked_texts, tag_rotated_texts
 from .text_space import drop_undrawn_children, normalise_whitespace
 from .transforms import normalise_transforms
-from .tspans import flatten_tspans, inherit_text_anchor
+from .text_flow import flatten_tspans
+from .tspans import inherit_text_anchor
 from .unsupported import merge, run_detectors
 
 logger = logging.getLogger(__name__)

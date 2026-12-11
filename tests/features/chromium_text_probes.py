@@ -114,7 +114,49 @@ WHITE_SPACE: List[Tuple[str, str]] = [
     (text('text-anchor="end" xml:space="preserve"', "  end  "), "  end  "),
 ]
 
+# --- letter spacing: (markup of "Abc def" in 20 px Arial, space Chromium adds after every character in px) -------------
+ARIAL = 'font-family="Arial"'
+NATURAL_X = [10, 23.33, 34.45, 44.45, 50.02, 61.14, 72.27]  # start of each character of "Abc def" without spacing
+
+
+def spaced(attributes: str = "", wrapper: str = "@@") -> str:
+    return wrapper.replace("@@", text(f"{ARIAL} {attributes}", "Abc def"))
+
+
+LETTER_SPACING: List[Tuple[str, float]] = [
+    (spaced(), 0.0), (spaced('letter-spacing="3"'), 3.0), (spaced('letter-spacing="2px"'), 2.0), (spaced('letter-spacing="-1"'), -1.0),
+    (spaced('letter-spacing="0.1em"'), 2.0), (spaced('letter-spacing="10%"'), 2.0), (spaced('letter-spacing="2pt"'), 8 / 3),
+    (spaced('letter-spacing="1mm"'), 96 / 25.4), (spaced('letter-spacing="0"'), 0.0), (spaced('letter-spacing="normal"'), 0.0),
+    (spaced('letter-spacing="bogus"'), 0.0), (spaced('style="letter-spacing:2pt"'), 8 / 3),
+    (spaced('class="wide"', "<style>.wide{letter-spacing:0.25em}</style>@@"), 5.0),
+    (spaced("", '<g letter-spacing="3">@@</g>'), 3.0),
+    (spaced("", '<g letter-spacing="0.5em" font-size="10">@@</g>'), 5.0),       # em of the group that declares it
+    (spaced('letter-spacing="bogus"', '<g letter-spacing="3">@@</g>'), 3.0),    # an invalid value is no declaration
+    (spaced('letter-spacing="inherit"', '<g letter-spacing="3">@@</g>'), 3.0),
+    (spaced('letter-spacing="normal"', '<g letter-spacing="3">@@</g>'), 0.0),
+    (spaced("", '<g style="letter-spacing:1.5px"><g>@@</g></g>'), 1.5),
+]
+# Runs with their own spacing: Ab (3) cd (0) ef (1em of 10 px) gh (3); the starts Chromium reports.
+SPACING_PER_RUN = text(f'{ARIAL} letter-spacing="3"', 'Ab<tspan letter-spacing="0">cd</tspan><tspan letter-spacing="1em" font-size="10">ef</tspan>gh')
+SPACING_PER_RUN_X = [10, 26.33, 40.47, 50.47, 61.59, 77.14, 89.94, 104.05]
+# dx: a gap in front of a character; in front of the first one it moves the text. Starts of A, B, C, D (E).
+DX_GAPS: List[Tuple[str, List[float]]] = [
+    (text(ARIAL, 'AB<tspan dx="30">CD</tspan>'), [10, 23.33, 66.69, 81.13]),
+    (text(ARIAL, 'AB<tspan dx="-5">CD</tspan><tspan dx="2em">E</tspan>'), [10, 23.33, 31.69, 46.13, 100.58]),
+    (text(f'{ARIAL} text-anchor="middle"', 'AB<tspan dx="30">CD</tspan>', x=100), [57.21, 70.54, 113.9, 128.34]),
+    (text(f'{ARIAL} text-anchor="middle"', '<tspan dx="30">AB</tspan>CD', x=100), [102.21, 115.54, 128.9, 143.34]),
+    (text(f'{ARIAL} dx="5 10 15"', "ABCD"), [15, 38.34, 66.69, 81.13]),
+]
+
 TEXT_PROBES: List[TextProbe] = [(f"white space #{index}", body, {"chars": len(shown)}) for index, (body, shown) in enumerate(WHITE_SPACE)]
+TEXT_PROBES += [(f"letter spacing #{index}", body, {"x": [x + position * space for position, x in enumerate(NATURAL_X)]})
+                for index, (body, space) in enumerate(LETTER_SPACING)]
+TEXT_PROBES += [("letter spacing per run", SPACING_PER_RUN, {"x": SPACING_PER_RUN_X})]
+TEXT_PROBES += [(f"dx gap #{index}", body, {"x": starts}) for index, (body, starts) in enumerate(DX_GAPS)]
+# The spacing after the last character counts for the anchor: in an end-anchored ABCD with 10 px spacing the advance of D
+# (14.44 px of glyph + 10 px of spacing) ends on x, so its ink ends 10 px before x.
+TEXT_PROBES += [("letter spacing and text-anchor end", text(f'{ARIAL} text-anchor="end" letter-spacing="10"', "ABCD", x=100),
+                 {"x": [4.42, 27.75, 51.09, 75.53], "end": [27.77, 51.11, 75.55, 100.0]})]
 
 
 def main() -> int:

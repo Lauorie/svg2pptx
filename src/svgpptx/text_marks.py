@@ -38,7 +38,7 @@ _TOKEN = re.compile(f"{ESC}([^{ESC}]*){ESC}|{ESC}")
 class RunPlan:
     """What the postprocessing must write on one run; None / False leaves what svg2ooxml wrote."""
 
-    spacing: Optional[int] = None      # a:rPr spc in hundredths of a point (0 removes the attribute)
+    spacing: Optional[float] = None    # space after each character as a share of the font size (a:rPr spc; 0 removes it)
     east_asian: Optional[str] = None   # a:ea typeface
     no_fill: bool = False              # the glyphs are not filled (a:noFill)
     baseline: Optional[int] = None     # a:rPr baseline in thousandths of a percent of the font size

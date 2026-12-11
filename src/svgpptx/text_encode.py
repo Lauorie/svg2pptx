@@ -16,7 +16,10 @@ from .text_fonts import east_asian_face, inherited
 from .text_marks import EMPTY_PARAGRAPH, EMPTY_RUN, RESERVED, ParagraphPlan, Plan, PlanTable, RunPlan, protect
 from .text_tree import XML_SPACE, Slot, positions_glyphs, slots, texts
 
+from .text_spacing import GAP, spacing_ratio
+
 logger = logging.getLogger(__name__)
+CONSUMED = ("letter-spacing", GAP)  # read into the plans here; svg2ooxml must not apply its own idea of them
 
 
 @dataclass(frozen=True)
@@ -30,7 +33,9 @@ class EncodeStats:
 
 def run_plan(slot: Slot) -> RunPlan:
     """The properties of one stretch of characters that svg2ooxml does not write."""
-    return RunPlan(east_asian=east_asian_face(inherited(slot.styled, "font-family"), slot.characters))
+    own_text = slot.name == "text" and slot.holder is slot.styled
+    return RunPlan(spacing=spacing_ratio(slot.styled, own_text),
+                   east_asian=east_asian_face(inherited(slot.styled, "font-family"), slot.characters))
 
 
 def paragraph_plan(text: etree._Element) -> ParagraphPlan:  # noqa: ARG001 - nothing at paragraph level yet
@@ -72,6 +77,8 @@ def encode_texts(root: etree._Element) -> EncodeStats:
             planned += plan != EMPTY_RUN
         for node in text.iter():
             node.attrib.pop(XML_SPACE, None)  # nothing is left for the converter to preserve or collapse
+            for name in CONSUMED:
+                changed = node.attrib.pop(name, None) is not None or changed
         marked += changed
     logger.debug("text marks: %d texts, %d runs with a plan", marked, planned)
     return EncodeStats(marked, planned, table.plans if marked else ())

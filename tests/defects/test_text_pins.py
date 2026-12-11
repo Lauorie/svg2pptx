@@ -116,10 +116,20 @@ def test_dx_and_dy_lists_accumulate_with_the_glyph_advance(convert: Convert) -> 
     assert [g.y for g in glyphs] == pytest.approx([34, 39, 49, 49], abs=0.06)
 
 
-def test_a_positive_inline_dx_leaves_some_gap_and_no_character_is_lost(convert: Convert) -> None:
-    box = only_box(convert(text("", 'AB<tspan dx="30">CD</tspan>'))[1])
-    assert box.text.replace(" ", " ").replace(" ", "") == "ABCD"
-    assert len(box.text) > 4  # at least one space in front of CD (the full 30 px is the xfail)
+
+def test_a_dx_gap_is_character_spacing_on_the_character_before_it(convert: Convert) -> None:
+    """Chromium starts C 30 px after the end of B (chromium_text_probes.DX_GAPS); spc adds exactly that after B."""
+    box = only_box(convert(text('font-family="Arial"', 'AB<tspan dx="30">CD</tspan>'))[1])
+    assert [(r.text, r.spacing) for r in box.runs] == [("A", None), ("B", 2250), ("CD", None)]
+    box = only_box(convert(text('font-family="Arial"', 'AB<tspan dx="-5">CD</tspan><tspan dx="2em">E</tspan>'))[1])
+    assert [(r.text, r.spacing) for r in box.runs] == [("A", None), ("B", -375), ("C", None), ("D", 3000), ("E", None)]
+
+
+def test_a_dx_in_front_of_the_first_character_moves_the_text_and_a_dx_list_is_one_box(convert: Convert) -> None:
+    box = only_box(convert(text('font-family="Arial" text-anchor="middle"', '<tspan dx="30">AB</tspan>CD', x=100))[1])
+    assert (box.text, box.algn, box.x + box.w / 2) == ("ABCD", "ctr", pytest.approx(130, abs=0.06))
+    box = only_box(convert(text('font-family="Arial" dx="5 10 15"', "ABCD"))[1])
+    assert (box.x, [(r.text, r.spacing) for r in box.runs]) == (pytest.approx(15, abs=0.06), [("A", 750), ("B", 1125), ("CD", None)])
 
 
 # --- text.font-size ---------------------------------------------------------------------------------
@@ -166,14 +176,6 @@ def test_decoration_on_the_text_reaches_its_tspans(convert: Convert) -> None:
 
 # --- text.letter-spacing ----------------------------------------------------------------------------
 
-@pytest.mark.parametrize("value,spc", [("3", 225), ("2px", 150), ("-1", -75), ("2pt", 200), ("0", 0), ("normal", None)])
-def test_letter_spacing_in_hundredths_of_a_point(convert: Convert, value: str, spc: int) -> None:
-    assert run(convert, f'letter-spacing="{value}"').spacing == spc
-
-
-def test_letter_spacing_from_a_style_declaration_and_on_the_text_itself_like_the_corpus(convert: Convert) -> None:
-    assert run(convert, 'style="letter-spacing:2pt"').spacing == 200
-    assert run(convert, 'text-anchor="middle" letter-spacing="-0.5" font-weight="700"').spacing == -38  # -0.5 px = -0.375 pt
 
 
 # --- text.writing-mode ------------------------------------------------------------------------------

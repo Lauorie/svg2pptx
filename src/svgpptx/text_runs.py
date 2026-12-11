@@ -16,7 +16,10 @@ from lxml import etree
 
 from .text_marks import EMPTY, EMPTY_RUN, ESC, ParagraphPlan, Piece, Plan, RunPlan, decode, has_marks
 
+from .text_spacing import spacing_attribute
+
 logger = logging.getLogger(__name__)
+DEFAULT_SIZE = 1800  # what PowerPoint uses for a run without sz, in hundredths of a point
 
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -55,8 +58,10 @@ def _put(properties: etree._Element, name: str) -> etree._Element:
 def _apply_run(properties: etree._Element, plan: RunPlan) -> None:
     """Write one run's plan on its ``a:rPr``."""
     if plan.spacing is not None:
-        if plan.spacing:
-            properties.set("spc", str(plan.spacing))
+        size = float(properties.get("sz") or DEFAULT_SIZE)
+        spacing = spacing_attribute(plan.spacing, size)
+        if spacing:
+            properties.set("spc", str(spacing))
         else:
             properties.attrib.pop("spc", None)
     if plan.baseline is not None:
@@ -90,7 +95,7 @@ def _rescale(shape: etree._Element, before: int, after: int) -> None:
     """Scale a frame's width by the share of characters that remain, keeping the paragraph's alignment point."""
     xfrm = shape.find(f"{P}spPr/{A}xfrm")
     off, ext = (xfrm.find(f"{A}{name}") for name in ("off", "ext")) if xfrm is not None else (None, None)
-    if off is None or ext is None or not before or not after or before == after:
+    if off is None or ext is None or before <= 0 or after <= 0 or before == after:
         return
     old = float(ext.get("cx"))
     new = old * after / before
@@ -216,14 +221,14 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
             if group not in groups and _hugs_children(group):
                 groups[group] = depth
     for shape in marked:
-        before = after = 0
+        before = after = -1  # svg2ooxml's width estimate: 0.6 em for every character and for every run boundary
         touched = False
         for run in list(shape.iter(f"{A}r")):
             holder = run.find(f"{A}t")
             raw = (holder.text or "") if holder is not None else ""
-            before += len(raw)
+            before += len(raw) + 1
             if not has_marks(raw):
-                after += len(raw)
+                after += len(raw) + 1
                 continue
             touched = True
             decoded += 1
@@ -235,7 +240,7 @@ def apply_text_marks(root: etree._Element, plans: Sequence[Plan] = ()) -> MarkFi
                 planned += run_plan != EMPTY_RUN and bool(piece.text)
                 east_asian += bool(run_plan.east_asian) and bool(piece.text)
                 resolved.append((piece, run_plan if piece.plan is not None else None))
-            after += sum(len(piece.text) for piece in pieces)
+            after += sum(len(piece.text) for piece in pieces) + 1
             _split(run, resolved)
         if touched:
             _rescale(shape, before, after)

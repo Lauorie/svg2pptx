@@ -102,4 +102,6 @@ def test_dx_gap_keeps_the_words_apart_in_one_box(convert):
     _, root = convert('<text x="200" y="50" font-size="14" text-anchor="middle">k:<tspan dx="10">Yes</tspan></text>')
     boxes = text_shapes(root)
     assert len(boxes) == 1
-    assert text_of(boxes[0]).replace(" ", " ").split() == ["k:", "Yes"]
+    assert text_of(boxes[0]) == "k:Yes"
+    spaced = [(holder, properties.get("spc")) for holder, properties in runs(boxes[0])]
+    assert spaced == [("k", None), (":", "750"), ("Yes", None)]  # 10 px after the colon, in hundredths of a point

@@ -169,15 +169,6 @@ def test_overline_is_drawn_or_reported(converter: Converter, tmp_path: Path) -> 
 
 # --- text.letter-spacing ----------------------------------------------------------------------------
 
-@d("letter-spacing in em is resolved against 16 px instead of the text's font-size: 0.1em of 20 px = 2 px = spc 150, observed 120")
-def test_letter_spacing_in_em_uses_the_font_size(convert: Convert) -> None:
-    assert only_box(convert(text('letter-spacing="0.1em"'))[1]).runs[0].spacing == 150
-
-
-@d("letter-spacing set on a group is not inherited by the text inside (no spc written)")
-def test_letter_spacing_inherited_from_a_group(convert: Convert) -> None:
-    box = only_box(convert('<g letter-spacing="3">' + text("") + "</g>")[1])
-    assert box.runs[0].spacing == 225  # 3 px = 2.25 pt
 
 
 # --- text.text-length -------------------------------------------------------------------------------

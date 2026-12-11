@@ -1,7 +1,7 @@
 """D22: no number or size in the input may make the converter allocate or compute without bound.
 
 Each hostile document is converted in a child process whose peak RSS is read back, so a runaway shows up as a number
-(the cases below needed gigabytes or minutes before the limits). Limits: ``numbers.CAPS``/``LIMIT``, ``tspans.MAX_GAP_SPACES``,
+(the cases below needed gigabytes or minutes before the limits). Limits: ``numbers.CAPS``/``LIMIT``, ``text_spacing.SPACING_LIMIT`` (a ``dx`` gap is character spacing, no longer a run of spaces),
 ``complexity`` (shape count, ``<use>`` expansion, gradient stops, dashes).
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Any, Dict
 import pytest
 
 from svgpptx import Converter, ErrorCode
-from svgpptx.tspans import MAX_GAP_SPACES, _gap
+from svgpptx.text_spacing import SPACING_LIMIT, spacing_attribute
 
 NS = "http://www.w3.org/2000/svg"
 CHILD = r"""
@@ -66,7 +66,8 @@ def test_a_huge_number_costs_neither_memory_nor_time(body: str, value: str, tmp_
 
 
 def test_a_gap_is_bounded() -> None:
-    assert len(_gap("1e12", 10.0)) == MAX_GAP_SPACES and len(_gap("1e12", 1e-9)) == MAX_GAP_SPACES
+    assert spacing_attribute(1e12, 1500) == SPACING_LIMIT and spacing_attribute(-1e12, 1500) == -SPACING_LIMIT
+    assert spacing_attribute(1e300, 1e300) == SPACING_LIMIT
 
 
 def test_too_many_shapes_are_refused_quickly(tmp_path: Path) -> None:
