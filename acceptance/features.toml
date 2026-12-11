@@ -3,8 +3,8 @@
 # One [[feature]] per row; every key is required, no other key is allowed (acceptance/features.py):
 #   id      "<group>.<name>", unique
 #   group   one of the groups of the Task 2 brief (acceptance.features.GROUPS)
-#   status  supported   - the tests assert the DrawingML structure and the numbers the feature
-#                         determines (position, size, angle, colour; exact characters for text content)
+#   status  supported   - the tests assert the DrawingML structure and the geometry numbers the
+#                         feature determines (position, size, angle, colour)
 #           approximate - the tests assert which approximation is used and an error bound
 #           unsupported - the tests assert ConversionWarning.UNSUPPORTED_FEATURE, the id in
 #                         stats["unsupported"], the rest of the drawing intact and no rasterisation;
@@ -863,11 +863,8 @@ note = "SVG fonts: font, font-face (+ -src, -uri, -format, -name), glyph, missin
 [[feature]]
 id = "text.whitespace-collapse"
 group = "text"
-status = "supported"
-tests = [
-    "tests/test_text.py::test_space_after_an_inline_span_survives_indented_source",
-    "tests/test_units.py::test_whitespace_is_collapsed_and_trimmed_like_svg_renders_it",
-]
+status = "pending"
+tests = []
 note = "Default whitespace handling: newlines and runs of spaces collapse to one space, leading and trailing whitespace removed."
 
 [[feature]]
@@ -994,10 +991,8 @@ note = "data:image/svg+xml: an SVG drawn as an image."
 [[feature]]
 id = "bitmaps.transparency"
 group = "bitmaps"
-status = "supported"
-tests = [
-    "tests/test_bitmaps.py::test_transparency_of_an_embedded_png_is_kept",
-]
+status = "pending"
+tests = []
 note = "The alpha channel of an embedded PNG is kept."
 
 [[feature]]
@@ -1566,20 +1561,16 @@ note = "A document that is not well-formed is parsed as a browser shows it (HTML
 [[feature]]
 id = "parsing.html-entities"
 group = "parsing"
-status = "supported"
-tests = [
-    "tests/test_robustness.py::test_html_entity_does_not_lose_the_rest_of_the_drawing",
-]
-note = "HTML named entities (&times;) that XML does not define are decoded; nothing after them is lost."
+status = "pending"
+tests = []
+note = "HTML named entities (&times;) that XML does not define are decoded; nothing after them is lost. Existing tests/test_robustness.py::test_html_entity_does_not_lose_the_rest_of_the_drawing asserts the characters only (no text box positions)."
 
 [[feature]]
 id = "parsing.mismatched-tags"
 group = "parsing"
-status = "supported"
-tests = [
-    "tests/test_robustness.py::test_mismatched_tag_does_not_lose_the_rest_of_the_drawing",
-]
-note = "Mismatched or unclosed tags do not lose the rest of the drawing."
+status = "pending"
+tests = []
+note = "Mismatched or unclosed tags do not lose the rest of the drawing. Existing tests/test_robustness.py::test_mismatched_tag_does_not_lose_the_rest_of_the_drawing asserts the characters only (no text box positions)."
 
 [[feature]]
 id = "parsing.broken-attributes"
