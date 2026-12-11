@@ -24,14 +24,17 @@ import io
 import logging
 import math
 import re
+import warnings
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
+from urllib.parse import unquote_to_bytes
 
 from lxml import etree
 from PIL import Image, UnidentifiedImageError
+from PIL.Image import DecompressionBombError, DecompressionBombWarning
 
 from .geometry import (XLINK_HREF, Box, ancestors_matrix, apply, box, element_matrix, format_matrix, invert,
-                          is_axis_aligned, length, linear_scale, multiply, tag)
+                          is_axis_aligned, length, linear_scale, multiply, remove_element, tag)
 
 logger = logging.getLogger(__name__)
 
@@ -63,11 +66,13 @@ class BitmapStats:
     baked: int
     external_dropped: int = 0
     unreadable: int = 0
+    respelled: int = 0
 
     @property
     def changed(self) -> bool:
         """True when the document was modified."""
-        return bool(self.cropped or self.shrunk or self.uses_inlined or self.baked or self.external_dropped or self.unreadable)
+        return bool(self.cropped or self.shrunk or self.uses_inlined or self.baked or self.external_dropped or self.unreadable
+                    or self.respelled)
 
 
 @dataclass(frozen=True)
@@ -80,20 +85,49 @@ class _Embedded:
     image: Image.Image
 
 
+def _is_embedded(reference: str) -> bool:
+    """True for any ``data:`` reference, however spelled."""
+    return reference.strip()[:5].lower() == "data:"
+
+
+def _decode_data_uri(reference: str) -> Tuple[str, bytes]:
+    """Split a ``data:`` URI into its declared MIME type (lower case, may be empty) and its decoded bytes.
+
+    Raises:
+        binascii.Error: The base64 payload is invalid.
+    """
+    head, _comma, payload = reference.strip()[5:].partition(",")
+    parts = [part.strip().lower() for part in head.split(";")]
+    if parts[-1] == "base64":
+        return parts[0], base64.b64decode(re.sub(r"\s+", "", payload), validate=True)
+    return parts[0], unquote_to_bytes(payload)
+
+
 def _load(node: etree._Element) -> Optional[_Embedded]:
-    """Decode the bitmap of an ``<image>``; None when it is not an embedded readable bitmap."""
+    """Decode an ``<image>``'s bitmap (content decides, not MIME); None if not embedded or unreadable.
+
+    A readable one is rewritten to the canonical ``data:image/x;base64,...`` spelling.
+    """
     attribute = "href" if node.get("href") else XLINK_HREF
-    match = DATA_URI.match(node.get(attribute) or "")
-    if not match:
+    reference = node.get(attribute) or ""
+    if not _is_embedded(reference):
         return None
     try:
-        raw = base64.b64decode(match.group("payload"))
-        image = Image.open(io.BytesIO(raw))
-        image.load()
-    except (binascii.Error, ValueError, UnidentifiedImageError, OSError, SyntaxError, EOFError) as error:
+        mime, raw = _decode_data_uri(reference)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DecompressionBombWarning)  # too big is as unusable as over the hard limit
+            image = Image.open(io.BytesIO(raw))
+            image.load()
+    except (binascii.Error, ValueError, UnidentifiedImageError, OSError, SyntaxError, EOFError,
+            DecompressionBombError, DecompressionBombWarning) as error:
         logger.warning("embedded bitmap not readable, dropped: %r", error)
         return None
-    return _Embedded(attribute, match.group("mime").lower(), raw, image)
+    if not mime.startswith("image/"):
+        mime = f"image/{(image.format or 'png').lower()}"
+    canonical = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+    if reference != canonical:
+        node.set(attribute, canonical)
+    return _Embedded(attribute, mime, raw, image)
 
 
 def _store(node: etree._Element, attribute: str, image: Image.Image, mime: str, cfg: BitmapConfig) -> None:
@@ -200,33 +234,19 @@ def _crop(image: Image.Image, drawn: Box, clip: Box) -> Optional[Tuple[Image.Ima
     return image.crop(px), cut_box
 
 
-def _remove(node: etree._Element) -> None:
-    """Take an element out of the tree, keeping the characters that followed it."""
-    parent = node.getparent()
-    if parent is None:
-        return
-    if node.tail:
-        previous = node.getprevious()
-        if previous is not None:
-            previous.tail = (previous.tail or "") + node.tail
-        else:
-            parent.text = (parent.text or "") + node.tail
-    parent.remove(node)
-
-
 def _crop_and_shrink(node: etree._Element, clips: Dict[str, etree._Element], cfg: BitmapConfig) -> Tuple[bool, bool, bool]:
     """Crop one bitmap to its clip and resample it, in place. Returns (cropped, shrunk, unreadable)."""
     frame, embedded = box(node), _load(node)
     if embedded is None:
         reference = node.get("href") or node.get(XLINK_HREF) or ""
-        match = DATA_URI.match(reference)
-        if match is None:
+        if not _is_embedded(reference):
             return False, False, False
-        # Embedded, yet not decodable: svg2ooxml would draw a black box for it or skip it, so it is dropped here.
-        # A vector picture (image/svg+xml) is not a bitmap Pillow reads; it is left to svg2ooxml as before.
-        if match.group("mime").lower() != "image/svg+xml":
-            _remove(node)
-        return False, False, True
+        # Embedded, yet not decodable: svg2ooxml would draw a black box or skip it, so drop it here.
+        # An image/svg+xml picture is no bitmap: left to svg2ooxml as before (kept; counted in canonical form only).
+        svg = re.match(r"\s*data:\s*image/svg\+xml", reference, re.IGNORECASE)
+        if not svg:
+            remove_element(node)
+        return False, False, not svg or DATA_URI.match(reference) is not None
     if frame is None:
         return False, False, False
     image = embedded.image
@@ -352,7 +372,7 @@ def _drop_external_images(root: etree._Element) -> int:
         if reference.lower().startswith("data:") or node.getparent() is None:
             continue
         logger.warning("removed an image that is not embedded (data: URI): %.80s", reference)
-        _remove(node)
+        remove_element(node)
         dropped += 1
     return dropped
 
@@ -361,13 +381,15 @@ def rewrite_bitmaps(root: etree._Element, cfg: BitmapConfig) -> BitmapStats:
     """Crop, resample, inline and straighten every embedded bitmap of a parsed SVG, in place."""
     dropped = _drop_external_images(root)
     clips = {clip.get("id"): clip for clip in root.iter(tag("clipPath")) if clip.get("id")}
-    images = cropped = shrunk = unreadable = 0
+    images = cropped = shrunk = unreadable = respelled = 0
     for node in list(root.iter(tag("image"))):  # a list: unreadable bitmaps are removed on the way
         images += 1
+        before = node.get("href") or node.get(XLINK_HREF)
         did_crop, did_shrink, is_unreadable = _crop_and_shrink(node, clips, cfg)
         unreadable += is_unreadable
+        respelled += (node.get("href") or node.get(XLINK_HREF)) != before
         cropped += did_crop
         shrunk += did_shrink
     inlined = _inline_image_uses(root)  # after the pass above, so each shared bitmap is processed once
     baked = sum(_bake(node, cfg) for node in list(root.iter(tag("image"))))
-    return BitmapStats(images, cropped, shrunk, inlined, baked, dropped, unreadable)
+    return BitmapStats(images, cropped, shrunk, inlined, baked, dropped, unreadable, respelled)

@@ -23,6 +23,18 @@ def tag(name: str) -> str:
     return f"{{{SVG_NS}}}{name}"
 
 
+def remove_element(node: etree._Element) -> None:
+    """Take an element out of the tree, keeping the characters that followed it."""
+    parent, previous = node.getparent(), node.getprevious()
+    if parent is None:
+        return
+    if node.tail and previous is not None:
+        previous.tail = (previous.tail or "") + node.tail
+    elif node.tail:
+        parent.text = (parent.text or "") + node.tail
+    parent.remove(node)
+
+
 def length(value: Optional[str], default: Optional[float] = None) -> Optional[float]:
     """Parse a plain or ``px`` SVG length; a missing attribute gives the default, other units None."""
     if value is None:

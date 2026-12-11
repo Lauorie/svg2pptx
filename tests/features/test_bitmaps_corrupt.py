@@ -4,11 +4,16 @@ from __future__ import annotations
 import base64
 import io
 import random
+import struct
+import urllib.parse
+import warnings
+import zlib
 from pathlib import Path
 from typing import Callable, Tuple
 
 import pytest
 from PIL import Image
+from PIL.Image import DecompressionBombWarning
 
 from conftest import EMU, Converted, data_uri, frame, media, pictures, shapes
 from svgpptx import ConversionWarning
@@ -122,3 +127,74 @@ def test_readable_bitmap_with_a_wrong_mime_type_is_still_drawn(run) -> None:
     assert result.stats["images_unreadable"] == 0
     assert sorted(frame(picture) for picture in pictures(root)) == sorted([VALID_FRAME, (120 * EMU, 30 * EMU, 60 * EMU, 40 * EMU)])
     assert sorted(medium.size for medium in media(target)) == [(60, 40), (80, 60)]
+
+
+def _form(kind: str, raw: bytes) -> str:
+    """The same bytes written as an embedded ``data:`` reference in one of the forms an SVG may use."""
+    text = base64.b64encode(raw).decode("ascii")
+    return {
+        "leading-whitespace": f"  \n data:image/png;base64,{text}",
+        "mime-parameter": f"data:image/png;charset=utf-8;base64,{text}",
+        "upper-case-base64": f"data:image/png;BASE64,{text}",
+        "upper-case-scheme": f"DATA:image/png;base64,{text}",
+        "non-image-mime": f"data:application/octet-stream;base64,{text}",
+        "no-mime": f"data:;base64,{text}",
+        "percent-encoded": "data:image/png," + urllib.parse.quote_from_bytes(raw),
+        "whitespace-in-payload": f"data:image/png;base64,{text[:40]}\n  {text[40:]}",
+    }[kind]
+
+
+FORMS = ["leading-whitespace", "mime-parameter", "upper-case-base64", "upper-case-scheme", "non-image-mime", "no-mime",
+         "percent-encoded", "whitespace-in-payload"]
+SHOWN = (120 * EMU, 30 * EMU, 60 * EMU, 40 * EMU)
+
+
+@pytest.mark.parametrize("kind", FORMS)
+def test_valid_bitmap_in_any_data_uri_form_is_drawn(run, kind: str) -> None:
+    """Whatever the spelling of the ``data:`` reference, a decodable bitmap is drawn at its place."""
+    png = io.BytesIO()
+    Image.new("RGB", (60, 40), (10, 200, 10)).save(png, "PNG")
+    result, target, root = run(f'<image href="{_form(kind, png.getvalue())}" x="120" y="30" width="60" height="40"/>')
+    assert ConversionWarning.UNREADABLE_BITMAPS not in result.warnings
+    assert result.stats["images_unreadable"] == 0
+    assert sorted(frame(picture) for picture in pictures(root)) == sorted([VALID_FRAME, SHOWN])
+    assert sorted(medium.size for medium in media(target)) == [(60, 40), (80, 60)]
+
+
+@pytest.mark.parametrize("kind", FORMS)
+def test_corrupt_bitmap_in_any_data_uri_form_is_dropped(run, kind: str) -> None:
+    """The same corrupt bitmap is dropped, counted and reported however the ``data:`` reference is spelled."""
+    result, target, root = run(f'<image href="{_form(kind, _truncated_png())}" x="120" y="30" width="60" height="40"/>')
+    _assert_dropped(result, target, root, 1)
+
+
+def _bomb_png() -> bytes:
+    """A tiny PNG whose header declares 20000x20000 pixels, far over Pillow's decompression-bomb limit."""
+    def chunk(name: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    header = struct.pack(">IIBBBBB", 20000, 20000, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"\0")) + chunk(b"IEND", b"")
+
+
+def test_bitmap_over_pillows_pixel_limit_is_dropped_not_a_failure(run) -> None:
+    result, target, root = run(f'<image href="{_uri(_bomb_png())}" x="120" y="30" width="60" height="40"/>')
+    _assert_dropped(result, target, root, 1)
+
+
+def test_bitmap_between_the_warning_and_the_error_limit_is_dropped_without_a_leaking_warning(run, monkeypatch) -> None:
+    """Pillow only warns between MAX_IMAGE_PIXELS and twice that; the bitmap is still too big and the warning stays inside."""
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1500)  # the 60x40 bitmap has 2400 pixels
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DecompressionBombWarning)
+        result, target, root = run(f'<image href="{_uri(_noise_png())}" x="120" y="30" width="60" height="40"/>')
+    assert ConversionWarning.UNREADABLE_BITMAPS in result.warnings
+    assert result.stats["images_unreadable"] == 2  # the valid 80x60 picture of the fixture (4800 pixels) is over the lowered limit too
+
+
+@pytest.mark.parametrize("canonical", [True, False])
+def test_svg_picture_in_a_data_uri_is_left_alone(run, canonical: bool) -> None:
+    """An image/svg+xml data URI is no bitmap: it is kept and drawn as before, not dropped by the readable check."""
+    inner = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>'
+    href = _uri(inner, "image/svg+xml") if canonical else "data:image/svg+xml," + urllib.parse.quote_from_bytes(inner)
+    _, _, root = run(f'<image href="{href}" x="120" y="30" width="60" height="40"/>')
+    assert len(pictures(root)) == 2
