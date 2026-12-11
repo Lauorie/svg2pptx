@@ -7,7 +7,7 @@ from typing import Optional, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw
-from skimage.filters import sobel
+from skimage.filters import gaussian, sobel
 from skimage.metrics import structural_similarity
 from skimage.morphology import dilation, disk
 
@@ -84,13 +84,22 @@ def ssim_report(reference: Path, candidate: Path, thresholds: Thresholds, heatma
                       edge_precision=precision, heatmap=heatmap)
 
 
+HEAT_SMOOTHING = 6.0   # pixels: differences narrower than this (anti-aliasing, hinting) fade out
+HEAT_FLOOR = 0.25      # smoothed dissimilarity below this is not tinted
+
+
 def _write_heatmap(reference: Image.Image, local: np.ndarray, row: np.ndarray, column: np.ndarray, target: Path) -> None:
-    """The reference with dissimilar areas tinted red and the worst tile outlined."""
-    difference = np.clip(1.0 - local, 0.0, 1.0)
+    """The reference with areas that differ over a region tinted red and the worst tile outlined.
+
+    The raw SSIM map lights up along every edge when two renderers anti-alias differently, so it is
+    smoothed first: only differences that persist over an area stay visible.
+    """
+    difference = gaussian(np.clip(1.0 - local, 0.0, 1.0), sigma=HEAT_SMOOTHING)
+    strength = np.clip((difference - HEAT_FLOOR) / (1.0 - HEAT_FLOOR), 0.0, 1.0)
     base = np.asarray(reference.convert("RGB"), dtype=np.float64)
     tint = np.zeros_like(base)
     tint[..., 0] = 255.0
-    alpha = (difference ** 0.5)[..., None] * 0.85
+    alpha = (strength ** 0.5)[..., None] * 0.85
     mixed = Image.fromarray((base * (1 - alpha) + tint * alpha).astype(np.uint8))
     if len(row) and len(column):
         ImageDraw.Draw(mixed).rectangle([int(column[0]), int(row[0]), int(column[-1]), int(row[-1])], outline=(0, 90, 255), width=3)
