@@ -117,3 +117,19 @@ def test_match_boxes_unions_the_boxes_of_a_split_text() -> None:
     svg = [TextFact("line one line two", (0.1, 0.1, 0.5, 0.3))]
     pptx = [TextFact("line one", (0.1, 0.1, 0.5, 0.2)), TextFact("line two", (0.1, 0.2, 0.5, 0.3))]
     assert match_boxes(svg, pptx) == pytest.approx([1.0])
+
+
+def test_spacing_report_sees_a_lost_space_that_text_recall_cannot() -> None:
+    from acceptance.metrics_text import spacing_report
+    svg_lines, good, bad = ["send it back post haste"], ["send it back post haste"], ["send it backpost haste"]
+    assert text_recall(svg_lines, bad).recall == 1.0                      # the blind spot
+    assert spacing_report(svg_lines, good).glued == () and spacing_report(svg_lines, good).kept == 4
+    report = spacing_report(svg_lines, bad)
+    assert report.glued == ("back|post",) and (report.boundaries, report.kept, report.unknown) == (4, 3, 0)
+
+
+def test_spacing_report_accepts_no_break_spaces_and_does_not_guess_across_lines() -> None:
+    from acceptance.metrics_text import spacing_report
+    assert spacing_report(["a b"], ["a  b"]).kept == 1
+    split = spacing_report(["alpha beta"], ["alpha", "beta"])              # a line break is not a lost space
+    assert split.glued == () and split.unknown == 1

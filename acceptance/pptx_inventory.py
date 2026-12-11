@@ -55,6 +55,15 @@ def _walk(parent: etree._Element, transform: Affine, slide: Tuple[float, float],
         elif node.tag in (f"{P}sp", f"{P}cxnSp"):
             out["shapes"] += 1
             text = "".join(run.text or "" for run in node.iter(f"{A}t"))
+            for paragraph in node.iter(f"{A}p"):
+                line = ""
+                for piece in paragraph.iter(f"{A}t", f"{A}br"):
+                    if piece.tag == f"{A}br":
+                        out["paragraphs"].append(line)
+                        line = ""
+                    else:
+                        line += piece.text or ""
+                out["paragraphs"].append(line)
             if text.strip():
                 frame = _frame(node, transform, slide)
                 out["texts"].append(TextFact(text, frame if frame else (0.0, 0.0, 0.0, 0.0)))
@@ -73,9 +82,10 @@ def inventory(pptx: Path) -> Inventory:
     size = _numbers(presentation.find(f"{P}sldSz"), "cx", "cy")
     if not size:
         raise KeyError("ppt/presentation.xml has no sldSz")
-    found: dict = {"shapes": 0, "pictures": 0, "texts": []}
+    found: dict = {"shapes": 0, "pictures": 0, "texts": [], "paragraphs": []}
     tree = slide.find(f"{P}cSld/{P}spTree")
     if tree is not None:
         _walk(tree, (1.0, 1.0, 0.0, 0.0), size, found)
     texts: List[TextFact] = found["texts"]
-    return Inventory(native_shapes=found["shapes"], pictures=found["pictures"], text_boxes=tuple(texts))
+    return Inventory(native_shapes=found["shapes"], pictures=found["pictures"], text_boxes=tuple(texts),
+                     paragraphs=tuple(line for line in found["paragraphs"] if line.strip()))

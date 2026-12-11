@@ -64,6 +64,31 @@ async () => {
                                       (r.right - frame.left) / frame.width, (r.bottom - frame.top) / frame.height]});
     fonts.add(getComputedStyle(el).fontFamily);
   }
+  // Characters that follow each other on one line: the text nodes of a <text>, cut wherever a tspan/textPath starts a
+  // new position (x, y, dx or dy) or the element is not laid out as plain flowing text.
+  const lines = [];
+  const flow = (node, out) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === 3) { out[out.length - 1] += child.data; continue; }
+      if (child.nodeType !== 1) continue;
+      if (['title', 'desc', 'metadata'].includes(child.localName)) continue;
+      const cs = getComputedStyle(child);
+      if (cs.display === 'none') continue;
+      const breaks = ['x', 'y', 'dx', 'dy', 'rotate', 'textLength'].some((name) => child.hasAttribute(name)) || child.localName === 'textPath';
+      if (breaks) out.push('');
+      flow(child, out);
+      if (breaks) out.push('');
+    }
+  };
+  for (const el of svg.querySelectorAll('text')) {
+    if (!shown(el) || el.hasAttribute('rotate') || el.hasAttribute('textLength')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.whiteSpace !== 'normal' && cs.whiteSpace !== 'nowrap') continue;
+    if (el.getAttribute('xml:space') === 'preserve' || el.querySelector('[*|space=preserve]')) continue;
+    const parts = [''];
+    flow(el, parts);
+    for (const part of parts) { const line = part.split(' ').join(' ').split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(' ').filter((w) => w).join(' '); if (line.includes(' ')) lines.push(line); }
+  }
   const target = (use) => {
     const ref = use.getAttribute('href') || use.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
     return ref.startsWith('#') ? document.getElementById(ref.slice(1)) : null;
@@ -95,7 +120,7 @@ async () => {
     images += drawn(child, 0);
   }
   const broken = Array.from(svg.querySelectorAll('image')).filter((el) => !decodes.get(href(el))).length;
-  return {texts, images, broken, fonts: Array.from(fonts).sort()};
+  return {texts, images, broken, lines, fonts: Array.from(fonts).sort()};
 }
 """
 
@@ -144,7 +169,8 @@ def render_svg(svg: Path, out_png: Path, long_edge: int, browser: Browser) -> Sv
         page.close()
     texts = tuple(TextFact(item["text"], tuple(float(value) for value in item["bbox"])) for item in raw["texts"])
     return SvgFacts(width=width, height=height, texts=texts, images_rendered=int(raw["images"]),
-                    images_broken=int(raw["broken"]), fonts_requested=tuple(raw["fonts"]), parsed_as_xml=as_xml)
+                    images_broken=int(raw["broken"]), fonts_requested=tuple(raw["fonts"]), parsed_as_xml=as_xml,
+                    lines=tuple(str(line) for line in raw["lines"]))
 
 
 __all__ = ["Error", "chromium", "render_svg"]

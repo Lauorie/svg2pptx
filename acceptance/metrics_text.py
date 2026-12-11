@@ -67,6 +67,39 @@ def text_recall(svg_texts: Sequence[str], pptx_texts: Sequence[str]) -> RecallRe
     return RecallReport(recall=matched / total if total else 1.0, svg_chars=total, missing=tuple(missing))
 
 
+def _spaced(text: str) -> str:
+    """NFKC with every run of white space (including no-break spaces) collapsed to one space."""
+    return " ".join(unicodedata.normalize("NFKC", text).split())
+
+
+@dataclass(frozen=True)
+class SpacingReport:
+    """Whether the spaces between words survived (text recall ignores white space and cannot see this)."""
+
+    boundaries: int                # word boundaries inside single SVG lines
+    kept: int                      # ... found with their space in one PPTX paragraph line
+    glued: Tuple[str, ...]         # "left|right" pairs found only with the space missing
+    unknown: int                   # neither form found in one line (the line was split, or the text is missing)
+
+
+def spacing_report(svg_lines: Sequence[str], pptx_lines: Sequence[str]) -> SpacingReport:
+    """Check every space between two words of an SVG line against the PPTX paragraph lines."""
+    haystack = [_spaced(line) for line in pptx_lines]
+    boundaries = kept = unknown = 0
+    glued: List[str] = []
+    for line in svg_lines:
+        words = _spaced(line).split(" ")
+        for left, right in zip(words, words[1:]):
+            boundaries += 1
+            if any(f"{left} {right}" in candidate for candidate in haystack):
+                kept += 1
+            elif any(f"{left}{right}" in candidate for candidate in haystack):
+                glued.append(f"{left}|{right}")
+            else:
+                unknown += 1
+    return SpacingReport(boundaries, kept, tuple(glued), unknown)
+
+
 def box_iou(a: Box, b: Box) -> float:
     """Intersection over union of two boxes (0 when either is empty)."""
     width = min(a[2], b[2]) - max(a[0], b[0])

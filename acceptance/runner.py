@@ -14,7 +14,7 @@ from svgpptx import Converter
 from . import libreoffice, validate_opc, validate_sdk, validate_xsd
 from .findings import Finding, ValidatorUnavailableError
 from .metrics_image import ssim_report
-from .metrics_text import match_boxes, text_recall
+from .metrics_text import match_boxes, spacing_report, text_recall
 from .pptx_inventory import inventory
 from .render_chromium import Error as ChromiumError
 from .render_chromium import chromium, render_svg
@@ -39,6 +39,8 @@ class ImageRow:
     reference_error: Optional[str] = None
     svg_parsed_as_xml: Optional[bool] = None
     text_recall: Optional[float] = None
+    spaces_checked: Optional[int] = None          # word boundaries inside single SVG lines
+    spaces_glued: List[str] = field(default_factory=list)   # "left|right": the space between them is gone in the PPTX
     text_missing: List[str] = field(default_factory=list)
     svg_text_count: int = 0
     native_shapes: Optional[int] = None
@@ -133,6 +135,8 @@ def _measure(svgs: Sequence[Path], rows: Dict[str, ImageRow], out: Path, thresho
             row.native_shapes, row.pictures = found.native_shapes, found.pictures
             recall = text_recall([fact.text for fact in facts.texts], [fact.text for fact in found.text_boxes])
             row.text_recall, row.text_missing = recall.recall, list(recall.missing[:20])
+            spacing = spacing_report(facts.lines, found.paragraphs)
+            row.spaces_checked, row.spaces_glued = spacing.boundaries, list(spacing.glued[:50])
             row.frame_ious = match_boxes(facts.texts, found.text_boxes)
             picture = rendered.get(package)
             if picture is not None:

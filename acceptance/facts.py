@@ -26,6 +26,7 @@ class SvgFacts:
     images_broken: int               # <image> elements whose data does not decode (they draw nothing)
     fonts_requested: Tuple[str, ...]
     parsed_as_xml: bool              # False when the file is not well-formed and was parsed by HTML rules
+    lines: Tuple[str, ...] = ()      # runs of characters laid out one after another on one line (see render_chromium)
 
 
 @dataclass(frozen=True)
@@ -35,3 +36,4 @@ class Inventory:
     native_shapes: int               # p:sp and p:cxnSp, groups expanded
     pictures: int                    # p:pic
     text_boxes: Tuple[TextFact, ...]  # shapes carrying characters; bbox is the shape frame
+    paragraphs: Tuple[str, ...] = ()  # the text of every paragraph line (a:p split at a:br), in document order

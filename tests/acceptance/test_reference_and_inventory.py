@@ -111,3 +111,18 @@ def test_inventory_maps_group_children_through_the_group_transform(tmp_path: Pat
     found = inventory(package(tmp_path, group))
     assert found.pictures == 1 and found.native_shapes == 1
     assert found.text_boxes[0].bbox == pytest.approx((0.6, 0.1, 0.8, 0.3))
+
+
+def test_lines_are_cut_where_a_tspan_is_repositioned_and_inline_tspans_stay_in_the_line(browser, tmp_path: Path) -> None:
+    facts, _ = facts_of(browser, tmp_path, (
+        '<text x="5" y="20">send it <tspan font-weight="bold">back</tspan> post\n   haste</text>'
+        '<text x="5" y="60"><tspan x="5" dy="0">first line</tspan><tspan x="5" dy="14">second line</tspan></text>'
+        '<text x="5" y="120" xml:space="preserve">kept   as  is</text><text x="5" y="150">single</text>'))
+    assert facts.lines == ("send it back post haste", "first line", "second line")
+
+
+def test_inventory_lists_paragraph_lines_split_at_breaks(tmp_path: Path) -> None:
+    body = ('<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="10" cy="10"/></a:xfrm></p:spPr><p:txBody>'
+            '<a:p><a:r><a:t>one </a:t></a:r><a:r><a:t>two</a:t></a:r><a:br/><a:r><a:t>three</a:t></a:r></a:p>'
+            '<a:p><a:r><a:t>four</a:t></a:r></a:p><a:p/></p:txBody></p:sp>')
+    assert inventory(package(tmp_path, body)).paragraphs == ("one two", "three", "four")

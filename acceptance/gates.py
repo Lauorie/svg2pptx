@@ -52,6 +52,13 @@ def external_checks(rows: Sequence[ImageRow], t: Thresholds) -> List[Check]:
     else:
         checks.append(Check("text_recall", "文字召回率（逐图）", f"每张 ≥ {t.text.recall_min:.0%}", None, None, "unverified", NOT_RUN))
         checks.append(Check("raster", "栅格化不增加（逐图）", f"多出的图片 ≤ {t.raster.extra_pictures_max}", None, None, "unverified", NOT_RUN))
+    checked = [row for row in rows if row.spaces_checked is not None]
+    if checked:
+        lost = [(row.name, row.spaces_glued) for row in checked if row.spaces_glued]
+        examples = "；".join(f"{name}: {'、'.join(pairs[:3])}" for name, pairs in lost[:6])
+        checks.append(Check("spaces", "词间空格保留（文字召回率不看空白，另查；未设门槛）", None,
+                            f"{sum(len(pairs) for _, pairs in lost)} 处空格丢失，涉及 {len(lost)} 张（共查 {sum(row.spaces_checked or 0 for row in checked)} 处）",
+                            None, "external", ("Chromium DOM 对比 PPTX 段落。" + examples) if lost else "Chromium DOM 对比 PPTX 段落"))
     upstream = sorted((row.upstream_edge_recall, row.name) for row in rows if row.upstream_edge_recall is not None)
     if upstream:
         worst = "、".join(f"{name} {value:.2f}" for value, name in upstream[:10])
