@@ -33,12 +33,12 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tests"]
+pythonpath = [".", "tests"]
 markers = ["corpus: converts the real SVG corpus named by SVGPPTX_CORPUS (slow, optional)"]
 
 [tool.ruff]
 line-length = 140
-src = ["src", "tests"]
+src = ["src", "tests", "."]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "I", "C4", "SIM", "RET", "PL"]
@@ -46,7 +46,7 @@ ignore = ["PLR2004", "PLR0913", "PLR0912", "PLR0915", "PLR0911", "E501"]
 
 [tool.mypy]
 python_version = "3.13"
-files = ["src"]
+files = ["src", "acceptance"]
 warn_unused_ignores = true
 warn_return_any = true
 disallow_untyped_defs = true
