@@ -67,7 +67,7 @@ class BitmapStats:
     @property
     def changed(self) -> bool:
         """True when the document was modified."""
-        return bool(self.cropped or self.shrunk or self.uses_inlined or self.baked or self.external_dropped)
+        return bool(self.cropped or self.shrunk or self.uses_inlined or self.baked or self.external_dropped or self.unreadable)
 
 
 @dataclass(frozen=True)
@@ -90,8 +90,8 @@ def _load(node: etree._Element) -> Optional[_Embedded]:
         raw = base64.b64decode(match.group("payload"))
         image = Image.open(io.BytesIO(raw))
         image.load()
-    except (binascii.Error, ValueError, UnidentifiedImageError, OSError) as error:
-        logger.warning("embedded bitmap not readable, kept unchanged: %r", error)
+    except (binascii.Error, ValueError, UnidentifiedImageError, OSError, SyntaxError, EOFError) as error:
+        logger.warning("embedded bitmap not readable, dropped: %r", error)
         return None
     return _Embedded(attribute, match.group("mime").lower(), raw, image)
 
@@ -200,12 +200,33 @@ def _crop(image: Image.Image, drawn: Box, clip: Box) -> Optional[Tuple[Image.Ima
     return image.crop(px), cut_box
 
 
+def _remove(node: etree._Element) -> None:
+    """Take an element out of the tree, keeping the characters that followed it."""
+    parent = node.getparent()
+    if parent is None:
+        return
+    if node.tail:
+        previous = node.getprevious()
+        if previous is not None:
+            previous.tail = (previous.tail or "") + node.tail
+        else:
+            parent.text = (parent.text or "") + node.tail
+    parent.remove(node)
+
+
 def _crop_and_shrink(node: etree._Element, clips: Dict[str, etree._Element], cfg: BitmapConfig) -> Tuple[bool, bool, bool]:
     """Crop one bitmap to its clip and resample it, in place. Returns (cropped, shrunk, unreadable)."""
     frame, embedded = box(node), _load(node)
     if embedded is None:
         reference = node.get("href") or node.get(XLINK_HREF) or ""
-        return False, False, DATA_URI.match(reference) is not None  # embedded, yet not decodable
+        match = DATA_URI.match(reference)
+        if match is None:
+            return False, False, False
+        # Embedded, yet not decodable: svg2ooxml would draw a black box for it or skip it, so it is dropped here.
+        # A vector picture (image/svg+xml) is not a bitmap Pillow reads; it is left to svg2ooxml as before.
+        if match.group("mime").lower() != "image/svg+xml":
+            _remove(node)
+        return False, False, True
     if frame is None:
         return False, False, False
     image = embedded.image
@@ -328,17 +349,10 @@ def _drop_external_images(root: etree._Element) -> int:
     dropped = 0
     for node in list(root.iter(tag("image"))):
         reference = (node.get("href") or node.get(XLINK_HREF) or "").strip()
-        parent = node.getparent()
-        if reference.lower().startswith("data:") or parent is None:
+        if reference.lower().startswith("data:") or node.getparent() is None:
             continue
         logger.warning("removed an image that is not embedded (data: URI): %.80s", reference)
-        if node.tail:  # keep the characters that followed the element
-            previous = node.getprevious()
-            if previous is not None:
-                previous.tail = (previous.tail or "") + node.tail
-            else:
-                parent.text = (parent.text or "") + node.tail
-        parent.remove(node)
+        _remove(node)
         dropped += 1
     return dropped
 
@@ -348,7 +362,7 @@ def rewrite_bitmaps(root: etree._Element, cfg: BitmapConfig) -> BitmapStats:
     dropped = _drop_external_images(root)
     clips = {clip.get("id"): clip for clip in root.iter(tag("clipPath")) if clip.get("id")}
     images = cropped = shrunk = unreadable = 0
-    for node in root.iter(tag("image")):
+    for node in list(root.iter(tag("image"))):  # a list: unreadable bitmaps are removed on the way
         images += 1
         did_crop, did_shrink, is_unreadable = _crop_and_shrink(node, clips, cfg)
         unreadable += is_unreadable

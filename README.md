@@ -115,7 +115,7 @@ else:
 |---|---|
 | `xml_recovered` | SVG 不是合法 XML，按容错规则解析的；结果通常是完整的，但建议核对 |
 | `external_images_dropped` | 有按路径 / URL 引用（非内嵌）的图片被去掉，画面会缺图 |
-| `unreadable_bitmaps` | 有内嵌位图的数据已损坏 |
+| `unreadable_bitmaps` | 有内嵌位图的数据已损坏或被截断，无法解码；这些位图一律被去掉（不画黑块、不画占位），其余内容照常转换。统计里 `images_unreadable` 是被去掉的张数；后端应提示用户这张图缺图 |
 
 ### 6. 输入要求
 

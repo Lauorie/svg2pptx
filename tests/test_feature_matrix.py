@@ -99,8 +99,6 @@ LEGACY_TOO_WEAK: Mapping[str, tuple[str, str]] = MappingProxyType({
         ("bitmaps.resample", "upper bound only; a bitmap shrunk far too much would pass; frame not asserted"),
     "tests/test_bitmaps.py::test_image_that_is_not_embedded_is_dropped_with_a_warning":
         ("bitmaps.external-href", "EXTERNAL_IMAGES_DROPPED, not UNSUPPORTED_FEATURE/stats['unsupported']; rest-intact not asserted"),
-    "tests/test_bitmaps.py::test_unreadable_embedded_bitmap_is_reported_as_a_warning":
-        ("bitmaps.corrupt-data", "warning only; the rest of the drawing is not asserted"),
     "tests/test_units.py::test_css_cascade_orders_by_specificity_then_inline_then_important":
         ("css.cascade", "unit test of the rewrite step; no DrawingML"),
     "tests/test_units.py::test_css_child_combinator_does_not_match_grandchildren":

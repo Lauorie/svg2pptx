@@ -1099,9 +1099,17 @@ note = "href to a file or URL instead of embedded data: dropped with a warning (
 [[feature]]
 id = "bitmaps.corrupt-data"
 group = "bitmaps"
-status = "pending"
-tests = []
-note = "Embedded data that does not decode: warning, rest of the drawing kept."
+status = "supported"
+tests = [
+  "tests/features/test_bitmaps_corrupt.py::test_corrupt_bitmap_at_natural_size_is_dropped",
+  "tests/features/test_bitmaps_corrupt.py::test_corrupt_bitmap_that_needs_a_crop_is_dropped",
+  "tests/features/test_bitmaps_corrupt.py::test_corrupt_bitmap_in_a_scaled_group_is_dropped",
+  "tests/features/test_bitmaps_corrupt.py::test_corrupt_bitmap_placed_through_use_is_dropped",
+  "tests/features/test_bitmaps_corrupt.py::test_every_corrupt_bitmap_of_a_document_is_counted_and_dropped",
+  "tests/features/test_bitmaps_corrupt.py::test_readable_bitmap_with_a_wrong_mime_type_is_still_drawn",
+  "tests/test_bitmaps.py::test_unreadable_embedded_bitmap_is_reported_as_a_warning",
+]
+note = "Embedded data that does not decode (truncated, not an image, bad base64, wrong MIME with bad data): the bitmap is dropped, nothing drawn, UNREADABLE_BITMAPS warning, rest of the drawing kept."
 
 # ======== structure: 结构 ========
 
