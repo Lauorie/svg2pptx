@@ -179,18 +179,6 @@ def test_a_long_ordinary_path_converts(converter: Converter, tmp_path: Path) -> 
     assert result.stats["shapes"] + result.stats["pictures"] >= 1
 
 
-def test_markup_outside_data_uris_is_counted_whatever_the_chunking() -> None:
-    picture = b"data:image/png;base64," + b"QUJD" * 5000
-    document = (b'<svg xmlns="http://www.w3.org/2000/svg"><image href="' + picture + b'"/><style>a{b:url(' + picture + b")}</style>"
-                b"<image href='" + picture + b"'/><text>data: is a word here</text></svg>")
-    expected = len(document) - 3 * (len(picture) - len(b"data:")) - len(b" is a word here")
-    assert markup_bytes([document], 10 ** 9) == expected
-    for size in (1, 2, 3, 4, 5, 7, 64, 1000, 4096):
-        assert markup_bytes([document[i:i + size] for i in range(0, len(document), size)], 10 ** 9) == expected, size
-    assert markup_bytes([b"<svg>", b"da", b"ta", b":xx", b"x\"", b"/>"], 10 ** 9) == len(b"<svg>data:\"/>")
-    assert markup_bytes([b"<g/>" * 1000] * 1000, 5000) > 5000  # stops counting once over the limit
-
-
 def test_more_markup_than_any_drawing_needs_is_refused_before_it_is_parsed(converter: Converter, tmp_path: Path) -> None:
     source = tmp_path / "markup.svg"
     with source.open("wb") as out:
@@ -266,7 +254,7 @@ def test_every_limit_is_five_times_the_largest_development_file() -> None:
     assert len(files) == 50
     for path in files:
         note("svg_bytes", path.stat().st_size)
-        note("markup_bytes", markup_bytes(read_chunks(path), 10 ** 12))
+        note("markup_bytes", markup_bytes(read_chunks(path)))
         root, _ = parse_svg(path.read_text(encoding="utf-8-sig"))
         for name, value in asdict(measure_structure(root)).items():
             note(name, value)
