@@ -87,6 +87,9 @@ def test_turkish_is_handled_by_language(convert: Convert) -> None:
     """A capitalised run names its language so the application capitalises i as the language does; rewritten characters follow it here."""
     upper = only_box(convert(f'<text x="10" {T} xml:lang="tr" style="text-transform:uppercase">diyarbak\u0131r</text>')[1])
     assert (upper.text, upper.runs[0].cap, languages(upper)) == ("diyarbak\u0131r", "all", ["tr"])
+    inherited = only_box(convert(f'<g xml:lang="tr"><text x="10" {T} style="text-transform:uppercase">i<tspan xml:lang="en" fill="red">i</tspan></text></g>')[1])
+    assert languages(inherited) == ["tr", "en"]   # from a group and per tspan (svg2ooxml reads the text's own attribute only)
+    assert languages(only_box(convert(f'<g xml:lang="tr"><text x="10" {T}>plain</text></g>')[1])) == [None]   # only runs drawn in capitals need it
     lower = only_box(convert(f'<g xml:lang="tr-TR"><text x="10" {T} style="text-transform:lowercase">DI\u0130</text></g>')[1])
     capitalised = only_box(convert(f'<text x="10" {T} lang="az" style="text-transform:capitalize">izmir ile</text>')[1])
     english = only_box(convert(f'<text x="10" {T} style="text-transform:capitalize">izmir</text>')[1])
