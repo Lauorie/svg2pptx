@@ -46,7 +46,7 @@ class ConverterConfig:
 
     pixels_per_unit: float = 3.0   # embedded bitmap pixels kept per SVG user unit of display size
     jpeg_quality: int = 90         # quality of re-encoded JPEG bitmaps
-    max_svg_bytes: int = 64 * 1024 * 1024  # larger inputs are refused unread (the largest development file is 44.9 MB of bitmaps)
+    max_svg_bytes: int = 256 * 1024 * 1024  # larger inputs are refused unread; files of the model reach 100 MB, nearly all of it bitmaps
     isolation: IsolationConfig = field(default_factory=IsolationConfig)
     limits: Limits = field(default_factory=Limits)   # what a document may ask for (see ``limits``)
 

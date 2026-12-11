@@ -128,7 +128,7 @@ else:
 | `stats`（记录里直接展开为同级的键） | 产物大小与各项改写 / 修复的命中次数 | 监控；排查画面问题时才用得上 |
 
 `stats` 里的键：`svg_bytes`、`prepared_bytes`、`pptx_bytes`；`shapes`、`pictures`、`text_shapes`（产物里的形状 / 图片 / 文本框数量）；
-`images`、`images_cropped`、`images_shrunk`、`image_uses_inlined`、`images_baked`、`images_external_dropped`、`images_unreadable`；
+`images`、`images_cropped`、`images_shrunk`、`image_uses_inlined`、`images_baked`、`images_external_dropped`、`images_unreadable`、`bitmaps_restored`（经占位图转换后写回原字节的图片数）；
 `css_styled`、`markers_inherited`、`texts_split`、`texts_rotation_tagged`、`script_runs_marked`、`xml_recovered`、`root_rels_added`；
 `line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`、`text_runs_decoded`、`text_runs_planned`、`east_asian_runs`（文字修正，见下表）；
 几何改写（按浏览器的画法处理形状与路径）：`shapes_removed`（浏览器不会画的形状，如负宽高、零尺寸、`points` 含坏记号，转换前已删掉）、`paths_truncated`（路径数据中途出错，只画到出错前，与浏览器一致；这是输入有问题的信号，想提示用户时看这个键）、`geometry_rewritten`、`rects_as_paths`（非等比缩放下的圆角矩形改写为带椭圆弧的路径）、`transforms_rewritten`（CSS `transform` / `transform-origin` 等折算成一个矩阵）、`transforms_ignored`（写法无效而被忽略的 `transform` 属性）、`shapes_invalid`（`shapes_removed` 中因值无效而删的部分，不含合法的零尺寸）、`unsupported_check_errors`（出错的不支持特性检测器个数；检测器报错不会让转换失败，但对应特性可能漏报）；
@@ -140,7 +140,7 @@ else:
 | 取值 | 原因 |
 |---|---|
 | `input_not_found` | 文件不存在、读不了，或不是普通文件（目录、FIFO、设备；立即返回）（命令行传入不存在的路径会在收集阶段被跳过，不会走到这里） |
-| `input_too_large` | 文件超过 `max_svg_bytes`（命令行 `--max-svg-mb`，默认 64 MiB，读文件之前按大小判定）；或 `data:` 内嵌数据之外的标记超过 4 MiB（解析之前按字节流统计，最大的开发集文件是 70.6 KB）；或改写、位图降采样之后仍超过 20 MiB（svg2ooxml 自身的上限） |
+| `input_too_large` | 文件超过 `max_svg_bytes`（命令行 `--max-svg-mb`，默认 256 MiB，读文件之前按大小判定，消息里有实际大小和上限）；或 `data:` 内嵌数据之外的标记超过 4 MiB（解析之前按字节流统计：`style` 等所有属性值都算，只有 `href` / `src` / `url(` 里 `data:…,` 之后的 base64 内容不算；最大的开发集文件是 70.6 KB）；或改写之后交给 svg2ooxml 的文档仍超过 20 MiB（它自身的上限；大位图此时已不在文档里，见下） |
 | `not_utf8` | 文件不是 UTF-8 文本 |
 | `invalid_svg` | 内容不是 SVG 文档（容错解析也解析不出 `<svg>` 根） |
 | `empty_svg` | 没有可画的东西：空文件、被截断的 SVG、只有定义 |
@@ -170,7 +170,10 @@ else:
 - 嵌套：12 层以内的 `<g>` 照原样变成 PPT 组；更深处没有 `clip-path` / `mask` / `filter` / `id` 被引用等实质内容的包装组会被合并进父级（`transform` 相乘、可继承属性下推、单子元素时 `opacity` 相乘），统计里 `groups_collapsed` 是合并个数。工作量仍超预算时，12 层以内的包装组也会被合并（先 6 层、再 3、1、0 层）；还是太深的输入返回 `nesting_too_deep`。合并不改变画面：子元素相对父级的值（`font-size="50%"` / `1.5em`）先乘出来再下推，`larger` / `bolder` / `ex` / `calc()` 这类算不出来的就保留该组。同一个组里超过 1000 个图形时，按原顺序每 250 个包进一个无属性的 `<g>`（svg2ooxml 对同组图形两两比较，3990 个平铺要 10 秒，分组后 2.6 秒；幻灯片上不会多出组）。
 - 数值：`NaN`、`inf`、写法不合法的数一律按浏览器的做法处理——属性无效被忽略（`transform` 无效即不变换，`tspan` 的坐标列表无效即忽略，宽高无效则该形状不画，路径画到出错处），出 `invalid_geometry` 警告（`numbers_invalid`）；单个长度溢出（`1e309`）视为极大，夹到 ±1e9（`numbers_clamped`）；`stdDeviation`/`numOctaves`/`order` 夹到 500/16/32（再大会让 svg2ooxml 耗尽内存）。画布宽高或 `viewBox` 为零得 `empty_svg`，为负或不合法则忽略；画布超过 5376 px（56 英寸，PowerPoint 的上限）时整体缩小（`canvas_scaled`）。包内超出 DrawingML 取值范围的整数被夹到范围内（`values_clamped`）。过密的 `stroke-dasharray`（一条描边超过 3000 段，写在图形、祖先或 `<use>` 上都算，单位按 svg2ooxml 的读法折算）改画实线，浏览器不认的写法（含负数）按没写处理（`dashes_dropped`）。`viewBox` 的宽或高小于单精度浮点最小值（如 `1e-320`）视为零：根元素得 `empty_svg`，嵌套的 `<svg>` 不画，`symbol` / `marker` / `pattern` 清空。只写了 `width` 或只写了 `height` 的大画布同样缩小（缺的一边取 `viewBox`，没有 `viewBox` 取 800 × 600，与 svg2ooxml 定幻灯片尺寸的规则一致）。
 - 转换过程不访问网络、不在目标目录与临时目录之外写文件（含 `~/.cache`）；网络字体和 `@import` 会被去掉（svg2ooxml 本来也不会去下载，画面不变），只在统计里记 `external_fonts_dropped`，不出警告。
-- 文件大小上限默认 64 MiB（开发集最大的文件 44.9 MB，几乎全是内嵌位图，位图会先被降采样）；其中 `data:` 之外的标记不超过 4 MiB。
+- 文件大小上限默认 256 MiB（模型输出的文件可达 100 MB，几乎全是内嵌位图）；其中 `data:` 之外的标记不超过 4 MiB。实测（默认配置，2048×1152 的噪声图）：100 MB 6.5 秒、子进程峰值 479 MB；150 MB 9.7 秒 / 672 MB；250 MB 15.7 秒 / 1053 MB；调用方进程始终约 45 MB（文件是流式拷给子进程的）。默认 2 个子进程，最坏情况合计约 2.1 GB。
+- **大位图不经过 svg2ooxml**：svg2ooxml 遇到超过 10,000,000 字节的属性值会写出空白幻灯片，文档超过 20 MiB 则拒绝——一张 2336×1752 的 PNG 就超了。所以我们自己的位图处理（裁剪、按显示尺寸降采样）做完之后，`data:` URI 超过 64 KB（`stand_in_bytes`）的位图换成同格式、同像素尺寸的几 KB 占位图交给 svg2ooxml，转换完再按内容哈希把原图字节写回 `ppt/media/*`（统计项 `bitmaps_restored`）：显示尺寸够大的图**原样进入 PPTX，不重新编码**。占位图若没有原样回来（svg2ooxml 重绘了它），转换以 `conversion_failed` 结束，不会交付空白图片。svg2ooxml 会重绘的位图（`mask` 之下、模糊或调色滤镜之下、`pattern` / `marker` / `clipPath` 内）不换，行为与以前相同。
+- **位图上的滤镜**：阴影类滤镜（`feDropShadow` 及其惯用写法）svg2ooxml 原样放图、不画阴影，保持不变；`feComposite` 一类（模型常写的边缘清理 `feMorphology` + `feGaussianBlur` + `feComposite`）svg2ooxml 会把图片换成 64×64 的灰块，我们改为去掉滤镜、原图照画，并以 `unsupported_feature`（`filters.feComposite` 等）告知。`<symbol>` 里的位图（svg2ooxml 不画）在转换前展开成组。
+- svg2ooxml 写出空白幻灯片而文档明明有可画内容时，返回 `conversion_failed`（写明应画的数量），不再误报 `empty_svg`。
 - 控制字符（XML 不允许的字符）在容错解析时被去掉，不会让转换失败。`clipPath` / `mask` 里的 `<polygon>` / `<polyline>` 在转换前改写成等价的 `<path>`（svg2ooxml 0.8.2 在这里会抛 `TypeError`）。
 
 ## 上线前要知道的

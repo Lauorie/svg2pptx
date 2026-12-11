@@ -201,7 +201,7 @@ def test_a_file_over_the_size_limit_is_refused_unread(converter: Converter, tmp_
     started = time.monotonic()
     result = converter.convert_file(source, tmp_path / "out.pptx")
     assert (result.ok, result.error_code) == (False, ErrorCode.INPUT_TOO_LARGE) and time.monotonic() - started < 0.5
-    assert ConverterConfig().max_svg_bytes == 64 * 1024 * 1024
+    assert ConverterConfig().max_svg_bytes == 256 * 1024 * 1024   # the model's files reach 100 MB (tests/test_large_files.py)
 
 
 def test_a_large_embedded_picture_is_not_markup(converter: Converter, tmp_path: Path) -> None:
