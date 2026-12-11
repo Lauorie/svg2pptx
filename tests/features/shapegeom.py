@@ -108,7 +108,7 @@ def corners(listing: Sequence[Command]) -> List[Point]:
     return [c.points[-1] for c in listing if c.name in ("moveTo", "lnTo")]
 
 
-def polyline(listing: Sequence[Command], samples: int = 64) -> List[Ring]:
+def polyline(listing: Sequence[Command], samples: int = 400) -> List[Ring]:
     """The outline of a custom path as dense point lists, one per subpath (Béziers sampled at ``samples`` steps)."""
     rings: List[Ring] = []
     current: Ring = []
@@ -220,3 +220,15 @@ def draws_something(shape: etree._Element) -> bool:
     outline = pr.find(f"{A}ln")
     stroked = outline is not None and outline.find(f"{A}noFill") is None and len(outline) > 0
     return (filled and width > 0.001 and height > 0.001) or stroked
+
+
+def bezier(controls: Sequence[Point], steps: int = 400) -> Ring:
+    """Points of the true quadratic (3 controls) or cubic (4 controls) Bézier curve, by de Casteljau."""
+    out: Ring = []
+    for i in range(steps + 1):
+        t = i / steps
+        level = [tuple(p) for p in controls]
+        while len(level) > 1:
+            level = [((1 - t) * a[0] + t * b[0], (1 - t) * a[1] + t * b[1]) for a, b in zip(level, level[1:])]
+        out.append(level[0])
+    return out

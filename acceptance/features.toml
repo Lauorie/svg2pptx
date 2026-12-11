@@ -220,93 +220,148 @@ note = "Defect: x, y, width, height, cx, cy, r, rx, ry, d given through style or
 [[feature]]
 id = "path.moveto"
 group = "path"
-status = "pending"
-tests = []
-note = "M/m, incl. the implicit lineto of further coordinate pairs."
+status = "supported"
+tests = [
+  "tests/features/test_path.py::test_moveto_then_pairs_are_implicit_absolute_linetos",
+  "tests/features/test_path.py::test_relative_moveto_pairs_are_implicit_relative_linetos",
+  "tests/features/test_path.py::test_relative_moveto_between_subpaths_is_relative_to_the_current_point",
+  "tests/features/test_path.py::test_every_moveto_starts_a_new_subpath",
+]
+note = "M/m: moveTo at the absolute point (first m is absolute); further pairs are implicit linetos (relative after m); each later M/m starts a new subpath, m relative to the current point. Checked in slide px to 0.01."
 
 [[feature]]
 id = "path.lineto"
 group = "path"
-status = "pending"
-tests = []
-note = "L/l. Existing test_robustness.py::test_polygon_with_many_segments_is_not_refitted_into_curves asserts segment counts only (no coordinates)."
+status = "supported"
+tests = [
+  "tests/features/test_path.py::test_lineto_absolute_relative_and_repeated",
+  "tests/features/test_path.py::test_lineto_with_many_segments_keeps_every_vertex_and_never_becomes_a_curve",
+]
+note = "L/l: lnTo to the absolute/relative point, implicit repeats, mixed L/l, 40-vertex zigzag keeps every vertex and is never refitted into curves (coordinates checked)."
 
 [[feature]]
 id = "path.horizontal"
 group = "path"
-status = "pending"
-tests = []
-note = "H/h."
+status = "supported"
+tests = [
+  "tests/features/test_path.py::test_horizontal_lineto",
+  "tests/features/test_path.py::test_horizontal_and_vertical_make_a_closed_rectangle",
+]
+note = "H/h: lnTo keeping y of the current point; repeated H replaces x, repeated h accumulates; a rectangle from H/V/h/v closes with the right frame."
 
 [[feature]]
 id = "path.vertical"
 group = "path"
-status = "pending"
-tests = []
-note = "V/v."
+status = "supported"
+tests = [
+  "tests/features/test_path.py::test_vertical_lineto",
+  "tests/features/test_path.py::test_horizontal_and_vertical_make_a_closed_rectangle",
+]
+note = "V/v: lnTo keeping x of the current point; repeated V replaces y, repeated v accumulates."
 
 [[feature]]
 id = "path.cubic"
 group = "path"
-status = "pending"
-tests = []
-note = "C/c."
+status = "supported"
+tests = [
+  "tests/features/test_path.py::test_cubic_keeps_its_control_points",
+  "tests/features/test_path.py::test_cubic_relative_equals_absolute",
+  "tests/features/test_path.py::test_cubic_repeated_implicitly_and_relative_to_the_new_current_point",
+  "tests/features/test_path.py::test_cubic_outline_is_the_true_curve",
+]
+note = "C/c: cubicBezTo with exactly the SVG control points (relative resolved, implicit repeats); the frame is the curve's tight bounding box; sampled outline within 0.001 px of the true curve."
 
 [[feature]]
 id = "path.smooth-cubic"
 group = "path"
-status = "pending"
-tests = []
-note = "S/s (first control point reflected)."
+status = "supported"
+tests = [
+  "tests/features/test_path.py::test_smooth_cubic_reflects_the_previous_second_control_point",
+  "tests/features/test_path.py::test_smooth_cubic_relative_and_repeated",
+  "tests/features/test_path.py::test_smooth_cubic_without_a_previous_cubic_uses_the_current_point",
+  "tests/features/test_path.py::test_smooth_cubic_outline_is_the_true_curve",
+]
+note = "S/s: first control point is the reflection of the previous cubic's second control point, or the current point after any other command; relative and repeated forms; outline within 0.001 px of the true curves."
 
 [[feature]]
 id = "path.quadratic"
 group = "path"
-status = "pending"
-tests = []
-note = "Q/q."
+status = "supported"
+tests = [
+  "tests/features/test_path.py::test_quadratic_becomes_the_exact_cubic",
+  "tests/features/test_path.py::test_quadratic_repeated_implicitly",
+]
+note = "Q/q: written as the exact cubic (controls at 2/3 toward the quadratic control point), so the curve is unchanged; outline within 0.001 px of the true quadratic; relative and implicit repeats."
 
 [[feature]]
 id = "path.smooth-quadratic"
 group = "path"
-status = "pending"
-tests = []
-note = "T/t (control point reflected)."
+status = "supported"
+tests = [
+  "tests/features/test_path.py::test_smooth_quadratic_reflects_the_previous_control_point",
+  "tests/features/test_path.py::test_smooth_quadratic_chain_alternates_sides",
+  "tests/features/test_path.py::test_smooth_quadratic_without_a_previous_quadratic_is_a_straight_segment",
+  "tests/features/test_path.py::test_smooth_quadratic_after_a_cubic_does_not_reflect_the_cubic_control",
+]
+note = "T/t: control point reflected from the previous Q/T (current point after any other command, giving a straight segment); chains alternate sides; outline within 0.001 px of the true curves."
 
 [[feature]]
 id = "path.arc"
 group = "path"
-status = "pending"
-tests = []
-note = "A/a: radii, x-axis rotation, large-arc and sweep flags; radii too small are scaled up, zero radii draw a line."
+status = "approximate"
+tests = [
+  "tests/features/test_path_arc.py::test_arc_is_within_a_few_hundredths_of_a_pixel_of_the_true_arc",
+  "tests/features/test_path_arc.py::test_relative_arc_equals_absolute_arc",
+  "tests/features/test_path_arc.py::test_arc_ends_exactly_at_its_end_point",
+  "tests/features/test_path_arc.py::test_radii_too_small_are_scaled_up_until_the_arc_just_fits",
+  "tests/features/test_path_arc.py::test_rotated_radii_too_small_are_scaled_up",
+  "tests/features/test_path_arc.py::test_negative_radii_are_taken_by_absolute_value",
+  "tests/features/test_path_arc.py::test_zero_radius_draws_a_straight_line_to_the_end_point",
+  "tests/features/test_path_arc.py::test_repeated_arcs_after_one_command_letter",
+  "tests/features/test_path_arc.py::test_arc_between_lines_keeps_the_line_vertices",
+  "tests/features/test_path_arc.py::test_large_arc_error_stays_relative_to_the_radius",
+]
+note = "A/a drawn as 1-3 cubic Béziers (quarter-ellipse segments): sampled outline within 0.03 px of the exact SVG 1.1 F.6 arc for r<=60 (about 3e-4 of the radius); all four flag combinations, x-axis rotation, relative and repeated arcs, radii too small scaled up, negative radii by absolute value, zero radius is a straight line. Known defect outside the note: an arc whose end point equals its start is drawn instead of omitted (tests/defects/test_path_pending.py); arc flags without separators are under path.number-syntax."
 
 [[feature]]
 id = "path.closepath"
 group = "path"
-status = "pending"
-tests = []
-note = "Z/z, and the current point after it (next subpath starts at the subpath start)."
+status = "approximate"
+tests = [
+  "tests/features/test_path_closed.py::test_closepath_closes_the_subpath_at_its_start",
+  "tests/features/test_path_closed.py::test_without_closepath_the_subpath_stays_open",
+  "tests/features/test_path_closed.py::test_relative_lineto_after_closepath_starts_from_the_subpath_start",
+  "tests/features/test_path_closed.py::test_absolute_lineto_after_closepath_continues_from_the_start",
+  "tests/features/test_path_closed.py::test_relative_moveto_after_closepath_is_relative_to_the_start_point",
+  "tests/features/test_path_closed.py::test_closepath_followed_by_moveto_keeps_a_close_for_the_first_subpath",
+  "tests/features/test_path_closed.py::test_closepath_drawing_continuation_loses_the_close_in_drawingml",
+]
+note = "Z/z gives a:close after returning to the subpath start; the current point afterwards is the start (relative l, m resolve from it, M starts a separate subpath) and the outline is exact. Difference: a drawing command after Z without a new M is appended to the same DrawingML subpath and the first subpath loses its a:close (same polyline, but a stroke gets caps instead of a join at the start point)."
 
 [[feature]]
 id = "path.subpaths"
 group = "path"
-status = "pending"
-tests = []
-note = "Several subpaths in one d: holes and disjoint parts."
+status = "supported"
+tests = [
+  "tests/features/test_path_closed.py::test_a_hole_stays_in_the_same_drawingml_path",
+  "tests/features/test_path_closed.py::test_disjoint_parts_share_one_frame_that_is_their_union",
+  "tests/features/test_path_closed.py::test_three_subpaths_in_order",
+]
+note = "Several subpaths stay in ONE a:path (hole and disjoint cases), in order, with absolute positions; the frame is the union of the parts."
 
 [[feature]]
 id = "path.number-syntax"
 group = "path"
 status = "pending"
 tests = []
-note = "Compact path syntax: no separators (M0-1.5.5), exponents, repeated implicit commands, arc flags written without separators."
+note = "Defect: arc flags written without separators (a40 40 0 01 80 0) drop the whole path (empty_svg if alone). Compact numbers (M0-1.5.5.5, exponents, repeated implicit commands, whitespace and comma variants) work. Tests in tests/defects/test_path_pending.py."
 
 [[feature]]
 id = "path.error-recovery"
 group = "path"
 status = "pending"
 tests = []
-note = "A d with an error renders up to the error (SVG 1.1 F.2); an empty or missing d draws nothing."
+note = "Defect: a bad number or unknown command letter drops the whole path instead of rendering up to the error; a path not starting with M is drawn from the origin; an invalid arc flag is not an error. Incomplete argument lists are cut correctly and empty/missing/lone-M d draws nothing. Tests in tests/defects/test_path_pending.py."
 
 # ======== transform: 变换 ========
 
