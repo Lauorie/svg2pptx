@@ -875,6 +875,16 @@ tests = []
 note = "xml:space=preserve keeps every space."
 
 [[feature]]
+id = "text.run-leading-space"
+group = "text"
+status = "supported"
+tests = [
+  "tests/features/test_schema_conformance.py::test_text_run_with_leading_space_validates_against_ecma376",
+  "tests/features/test_schema_conformance.py::test_text_run_with_leading_space_keeps_its_space_and_has_no_attributes",
+]
+note = "A run that starts with a space (a tspan after plain text): the space stays in the a:t text, a:t carries no attribute, the package validates against ECMA-376."
+
+[[feature]]
 id = "text.white-space-css"
 group = "text"
 status = "pending"

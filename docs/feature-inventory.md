@@ -457,6 +457,7 @@ still exercise it). Counts are occurrences in the whole corpus.
 | `text.svg-fonts` | none | — | — |
 | `text.whitespace-collapse` | none | — | — |
 | `text.xml-space-preserve` | yes | attr `xml:space` ×1 | — |
+| `text.run-leading-space` | none | — | — |
 | `text.white-space-css` | none | — | — |
 | `text.line-height` | yes | css `line-height` ×4 | — |
 | `text.inline-size` | none | — | — |

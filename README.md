@@ -95,7 +95,7 @@ else:
 `stats` 里的键：`svg_bytes`、`prepared_bytes`、`pptx_bytes`；`shapes`、`pictures`、`text_shapes`（产物里的形状 / 图片 / 文本框数量）；
 `images`、`images_cropped`、`images_shrunk`、`image_uses_inlined`、`images_baked`、`images_external_dropped`、`images_unreadable`；
 `css_styled`、`markers_inherited`、`texts_split`、`texts_rotation_tagged`、`script_runs_marked`、`xml_recovered`、`root_rels_added`；
-`line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`。
+`line_ends_fixed`、`marker_shapes_removed`、`marker_shapes_kept`、`gradients_fixed`、`texts_rotated`、`script_runs`、`text_space_attributes_removed`。
 
 `error_code`（`svgpptx.ErrorCode`）：
 
@@ -172,6 +172,7 @@ else:
 | 线性渐变角度改为 `90° − 原值` | 角度写反（横向渐变条变竖向） |
 | 文本框绕锚点旋转、删除漏进文字的记号并缩回宽度 | 配合预处理的旋转记号 |
 | 记号字符改成原生上标/下标 | 配合预处理的上下标记号 |
+| 删掉 `a:t` 上的 `xml:space` 属性（空格留在文字里）；统计键 `text_space_attributes_removed` | svg2ooxml 给首尾带空格的文字段写了 `xml:space="preserve"`，ECMA-376 不允许 `a:t` 带属性，XSD 校验报错 |
 
 转换时传的策略：`image.colorspace_normalization=skip`（默认会丢位图透明通道）；
 `geometry.simplify_paths=False`、`detect_preset_shapes=False`（默认会把 16 段以上的折线按 1–1.5px 容差拟合成曲线，小图标走形）。

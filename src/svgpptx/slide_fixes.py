@@ -12,7 +12,8 @@ installed converter has the defect, so a fixed release switches it off by itself
   outline is removed. An outline that is no standard arrowhead is kept instead,
   turned the right way, and the native line end is dropped.
 * Linear gradients are written with the angle ``90deg - correct``.
-* Text rotation and sub/superscripts are lost; see ``text_fixes``.
+* Text rotation and sub/superscripts are lost, and ``a:t`` carries a forbidden
+  ``xml:space`` attribute; see ``text_fixes``.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from typing import Dict, List, Optional, Tuple
 from lxml import etree
 
 from .markers import MARKER_TAG
-from .text_fixes import apply_script_runs, apply_text_rotations
+from .text_fixes import apply_script_runs, apply_text_rotations, strip_text_space_attributes
 
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -72,6 +73,7 @@ class SlideFixes:
     gradients_fixed: int = 0
     texts_rotated: int = 0
     script_runs: int = 0
+    text_space_attributes_removed: int = 0
 
 
 def _frame(shape: etree._Element) -> Optional[Tuple[float, float, float, float]]:
@@ -302,7 +304,8 @@ def fix_slide(slide_xml: bytes, quirks: ConverterQuirks) -> Tuple[bytes, SlideFi
             gradients += 1
     rotated = apply_text_rotations(root)
     scripts = apply_script_runs(root)
-    fixes = SlideFixes(lines, removed, kept, gradients, rotated, scripts)
+    spaces = strip_text_space_attributes(root)  # unconditional: not a probe-detected quirk
+    fixes = SlideFixes(lines, removed, kept, gradients, rotated, scripts, spaces)
     if fixes == SlideFixes():
         return slide_xml, fixes
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True), fixes

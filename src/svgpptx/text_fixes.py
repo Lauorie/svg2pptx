@@ -5,6 +5,9 @@
   anchor and the tag removed.
 * Sub- and superscripts lose their shift. ``text`` marks such runs with a
   private-use character; here the mark becomes a native sub/superscript.
+* svg2ooxml writes ``xml:space="preserve"`` on the ``a:t`` of a run with leading or
+  trailing white space. ECMA-376 gives ``a:t`` no attributes, so it is removed; the
+  white space stays in the element text.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ from .text import ROTATION_TAG, SUBSCRIPT_MARK, SUPERSCRIPT_MARK
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 GROUP, SHAPE_PROPERTIES = f"{{{P_NS}}}grpSp", f"{{{P_NS}}}spPr"
+XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 FULL_TURN = 21_600_000  # DrawingML angles are 60000ths of a degree
 # DrawingML baseline shift in 1000ths of a percent of the font size.
 SCRIPT_BASELINES = {SUBSCRIPT_MARK: "-25000", SUPERSCRIPT_MARK: "30000"}
@@ -31,6 +35,16 @@ def _frame(shape: etree._Element) -> Optional[Tuple[float, float, float, float]]
     if off is None or ext is None:
         return None
     return float(off.get("x")), float(off.get("y")), float(ext.get("cx")), float(ext.get("cy"))
+
+
+def strip_text_space_attributes(root: etree._Element) -> int:
+    """Remove ``xml:space`` from every ``a:t``, which the schema forbids. Returns elements changed."""
+    changed = 0
+    for holder in root.iter(f"{{{A_NS}}}t"):
+        if XML_SPACE in holder.attrib:
+            del holder.attrib[XML_SPACE]
+            changed += 1
+    return changed
 
 
 def apply_script_runs(root: etree._Element) -> int:
