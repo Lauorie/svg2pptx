@@ -133,3 +133,11 @@ def test_spacing_report_accepts_no_break_spaces_and_does_not_guess_across_lines(
     assert spacing_report(["a b"], ["a  b"]).kept == 1
     split = spacing_report(["alpha beta"], ["alpha", "beta"])              # a line break is not a lost space
     assert split.glued == () and split.unknown == 1
+
+
+def test_directional_controls_stored_around_a_text_do_not_count_as_characters() -> None:
+    from acceptance.metrics_text import spacing_report
+    stored = "‮ab cd‬"                                           # RLO … PDF as the converter stores an override
+    assert text_recall(["ab cd"], [stored]).recall == 1.0 and text_recall(["ab cd"], [stored]).missing == ()
+    assert spacing_report(["ab cd"], [stored]).kept == 1
+    assert text_recall(["⁧ab⁩"], ["ab"]).recall == 1.0

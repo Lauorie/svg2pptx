@@ -9,9 +9,18 @@ from typing import List, Optional, Sequence, Tuple
 from .facts import Box, TextFact
 
 
+# Invisible directional controls: the converter stores a bidi override as such characters around the logical text.
+BIDI_CONTROLS = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
+def _visible(text: str) -> str:
+    """NFKC without the invisible directional controls."""
+    return "".join(ch for ch in unicodedata.normalize("NFKC", text) if ch not in BIDI_CONTROLS)
+
+
 def normalise(text: str) -> str:
-    """NFKC with every white-space character removed."""
-    return "".join(ch for ch in unicodedata.normalize("NFKC", text) if not ch.isspace())
+    """NFKC with every white-space character and every invisible directional control removed."""
+    return "".join(ch for ch in _visible(text) if not ch.isspace())
 
 
 @dataclass(frozen=True)
@@ -69,7 +78,7 @@ def text_recall(svg_texts: Sequence[str], pptx_texts: Sequence[str]) -> RecallRe
 
 def _spaced(text: str) -> str:
     """NFKC with every run of white space (including no-break spaces) collapsed to one space."""
-    return " ".join(unicodedata.normalize("NFKC", text).split())
+    return " ".join(_visible(text).split())
 
 
 @dataclass(frozen=True)
