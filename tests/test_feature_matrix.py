@@ -43,20 +43,6 @@ CORPUS_BASE = Path(os.environ.get("SVGPPTX_CORPUS_BASE", ROOT.parent))
 # and delete the entry; an entry whose row is no longer pending fails test_legacy_entries_are_consistent.
 # node id (or function id) -> (row it exercises, what is missing)
 LEGACY_TOO_WEAK: Mapping[str, tuple[str, str]] = MappingProxyType({
-    "tests/test_arrows.py::test_marker_end_is_a_native_arrow_at_the_end_of_the_line":
-        ("markers.marker-end", "line-end type only; no arrow size (w/len), line position or colour"),
-    "tests/test_arrows.py::test_marker_start_is_a_native_arrow_at_the_start_of_the_line":
-        ("markers.marker-start", "line-end type only; no arrow size, line position or colour"),
-    "tests/test_arrows.py::test_arrowhead_shape_is_recognised":
-        ("markers.arrowhead-shapes", "line-end type only; no size and no error bound for the approximation"),
-    "tests/test_arrows.py::test_arrowhead_of_another_colour_keeps_its_own_shape_without_the_line_stroke":
-        ("markers.other-shapes", "absence of line ends only; the outline's position, size and fill colour are not asserted"),
-    "tests/test_arrows.py::test_marker_set_on_a_group_reaches_its_lines":
-        ("markers.inherited", "presence of a tailEnd only; no type, size or line geometry"),
-    "tests/test_arrows.py::test_a_small_shape_next_to_an_arrow_is_left_where_it_is":
-        ("markers.marker-end", "regression guard for a neighbouring shape; asserts nothing about the arrow itself"),
-    "tests/test_arrows.py::test_no_internal_tag_is_left_in_shape_descriptions":
-        ("markers.marker-end", "hygiene only (no internal descr left); no geometry"),
     "tests/test_text.py::test_baseline_shift_super_becomes_a_native_superscript":
         ("text.baseline-shift", "baseline sign only; no value, run size or box position"),
     "tests/test_text.py::test_dx_gap_keeps_the_words_apart_in_one_box":
