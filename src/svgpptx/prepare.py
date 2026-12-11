@@ -29,6 +29,7 @@ from .text_encode import encode_texts
 from .text_marks import Plan
 from .text import split_stacked_texts, tag_rotated_texts
 from .text_baseline import resolve_baselines
+from .text_chunks import split_positioned_texts
 from .text_position import resolve_text_positions
 from .text_style import normalise_text_styles
 from .text_uses import inline_text_uses
@@ -120,6 +121,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig) -> Tuple[str, PrepareStats]:
     bitmaps = rewrite_bitmaps(root, cfg)
     markers = inherit_markers(root)
     tag_marked_lines(root)
+    styled += split_positioned_texts(root)  # before the line and tspan steps: a chunk is an ordinary text
     split = split_stacked_texts(root)
     styled += normalise_whitespace(root)  # the lines split off start and end clean
     styled += flatten_tspans(root)  # after splitting: the lines' inline tspans become flat runs

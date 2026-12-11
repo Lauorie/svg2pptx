@@ -36,34 +36,8 @@ def run(convert: Convert, attributes: str = "", content: str = "Abc", wrapper: s
 
 # --- text.tspan-positioning -------------------------------------------------------------------------
 
-def test_x_and_y_lists_place_one_box_per_character(convert: Convert) -> None:
-    glyphs = boxes(convert('<text x="10 30 50 70" y="50 60 70 80" font-size="20">ABCD</text>')[1])
-    assert [g.text for g in glyphs] == list("ABCD")
-    assert [(g.x, g.y) for g in glyphs] == [pytest.approx((10, 34), abs=0.06), pytest.approx((30, 44), abs=0.06),
-                                           pytest.approx((50, 54), abs=0.06), pytest.approx((70, 64), abs=0.06)]
 
 
-def test_dx_and_dy_lists_accumulate_with_the_glyph_advance(convert: Convert) -> None:
-    glyphs = boxes(convert('<text x="10" y="50" dx="5 10 15" dy="0 5 10" font-size="20">ABCD</text>')[1])
-    advance = 12  # the converter's 0.6 em advance
-    xs = [15, 15 + advance + 10, 15 + advance + 10 + advance + 15, 15 + advance + 10 + advance + 15 + advance]
-    assert [g.x for g in glyphs] == pytest.approx(xs, abs=0.06)
-    assert [g.y for g in glyphs] == pytest.approx([34, 39, 49, 49], abs=0.06)
-
-
-def test_a_dx_gap_is_character_spacing_on_the_character_before_it(convert: Convert) -> None:
-    """Chromium starts C 30 px after the end of B (chromium_text_probes.DX_GAPS); spc adds exactly that after B."""
-    box = only_box(convert(text('font-family="Arial"', 'AB<tspan dx="30">CD</tspan>'))[1])
-    assert [(r.text, r.spacing) for r in box.runs] == [("A", None), ("B", 2250), ("CD", None)]
-    box = only_box(convert(text('font-family="Arial"', 'AB<tspan dx="-5">CD</tspan><tspan dx="2em">E</tspan>'))[1])
-    assert [(r.text, r.spacing) for r in box.runs] == [("A", None), ("B", -375), ("C", None), ("D", 3000), ("E", None)]
-
-
-def test_a_dx_in_front_of_the_first_character_moves_the_text_and_a_dx_list_is_one_box(convert: Convert) -> None:
-    box = only_box(convert(text('font-family="Arial" text-anchor="middle"', '<tspan dx="30">AB</tspan>CD', x=100))[1])
-    assert (box.text, box.algn, box.x + box.w / 2) == ("ABCD", "ctr", pytest.approx(130, abs=0.06))
-    box = only_box(convert(text('font-family="Arial" dx="5 10 15"', "ABCD"))[1])
-    assert (box.x, [(r.text, r.spacing) for r in box.runs]) == (pytest.approx(15, abs=0.06), [("A", 750), ("B", 1125), ("CD", None)])
 
 
 # --- text.font-size ---------------------------------------------------------------------------------

@@ -50,12 +50,6 @@ def displayed(box: Box) -> str:
 # --- text.tspan-positioning -------------------------------------------------------------------------
 
 
-@d("text-anchor=middle is ignored for per-glyph x lists: every glyph box starts at its x instead of being centred on it")
-def test_x_list_with_middle_anchor_centres_each_glyph(convert: Convert) -> None:
-    glyphs = boxes(convert('<text x="100 150 200" y="50" font-size="20" text-anchor="middle">ABC</text>')[1])
-    assert [round(g.x + g.w / 2, 1) for g in glyphs] == [100.0, 150.0, 200.0]
-
-
 
 # --- text.font-size ---------------------------------------------------------------------------------
 

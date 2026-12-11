@@ -226,6 +226,25 @@ TEXT_PROBES += [(f"position #{index}", body, {"x0": float(x), "y0": float(y)}) f
 USED = '<defs><text id="tt" x="10" y="50" font-size="20">Used</text><g id="gg"><text x="10" y="50" font-size="20">Used</text></g></defs>'
 
 
+# --- characters positioned one by one: (markup, x of every character, y of every character) -------------
+SCRIPTS = ('<text x="20" y="100" font-size="17" font-style="italic" font-family="Times New Roman">s<tspan font-size="13" dy="-7" dx="1">(1)</tspan>'
+           '<tspan font-size="13" dy="12" dx="-15">t-h</tspan></text>')   # a subscript under a superscript, as the corpus writes it
+CHUNKS: List[Tuple[str, List[float], List[float]]] = [
+    ('<text x="100 150 200" y="50" font-size="20" text-anchor="middle" font-family="Arial">ABC</text>', [93.33, 143.33, 192.77], [50, 50, 50]),
+    ('<text x="100 150 200" y="50" font-size="20" text-anchor="end" font-family="Arial">ABC</text>', [86.66, 136.66, 185.55], [50, 50, 50]),
+    ('<text x="10 40" y="50 60" font-size="20" font-family="Arial">ABC</text>', [10, 40, 53.34], [50, 60, 60]),
+    ('<text x="10" y="50" dx="0 5 5" dy="0 3 3" font-size="20" font-family="Arial">ABC</text>', [10, 28.34, 46.69], [50, 53, 56]),
+    ('<text x="10" y="50" font-size="20" font-family="Arial">AB<tspan dx="-30">CD</tspan></text>', [13.31, 26.64, 10, 24.44], [50, 50, 50, 50]),
+    ('<text x="10" y="50" font-size="20" font-family="Arial">AB<tspan dx="-10">CD</tspan></text>', [10, 23.34, 26.68, 41.12], [50, 50, 50, 50]),
+    ('<text x="10 23.34 36.68 51.12" y="50" font-size="20" font-family="Arial">AB<tspan fill="red">CD</tspan></text>', [10, 23.34, 36.68, 51.12], [50] * 4),
+    ('<text y="50" font-size="20" font-family="Arial"><tspan x="10 60">AB</tspan><tspan y="80">CD</tspan></text>', [10, 60, 73.34, 87.78], [50, 50, 80, 80]),
+    (SCRIPTS, [20, 27.61, 31.94, 38.44, 27.77, 31.38, 35.71], [100, 93, 93, 93, 105, 105, 105]),
+    ('<text x="100" y="50" font-size="20" font-family="Arial" text-anchor="middle">AB<tspan dx="-30">CD</tspan></text>', [88.31, 101.64, 85, 99.44], [50] * 4),
+    ('<text x="100" y="50" font-size="20" font-family="Arial" text-anchor="end">AB<tspan dx="-30">CD</tspan></text>', [73.31, 86.64, 70, 84.44], [50] * 4),
+]
+TEXT_PROBES += [(f"chunks #{index}", body, {"x": xs, "y": [float(y) for y in ys]}) for index, (body, xs, ys) in enumerate(CHUNKS)]
+
+
 # --- computed styling: (name, markup, what getComputedStyle reports for the text) -----------------------
 G20 = '<g font-size="20">@@</g>'
 STYLES: List[TextProbe] = [

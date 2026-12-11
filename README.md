@@ -188,6 +188,7 @@ else:
 | 文字位置的单位先换算成用户单位（`text_position.py`）：`x` / `y` / `dx` / `dy` 的百分比按视口（有 viewBox 按 viewBox）、`em` 按所在元素自己的字号、pt / pc / in / cm / mm 按 CSS 换算；`<text>` 上单个 `dx` / `dy` 并入 `x` / `y` | svg2ooxml 把带单位的坐标当成裸数字（`50%` = 50 px、`2em` = 2 px） |
 | 通过 `<use>` 画出的文字先展开成普通的组（`text_uses.py`）：目标是 `<text>` 或含文字的 `<g>` / 无 viewBox 的 `<symbol>` 时，写成 `transform` + `translate(x, y)` 包住目标副本 | svg2ooxml 丢掉 `<use>` 的 `x` / `y`，被引用的组里的文字整个丢失 |
 | 文字样式按浏览器的计算值改写（`text_style.py`、`css_font.py`）：`font-size` 一律写成 px（缺省 16 px、关键字、em / %、larger / smaller）；CSS 的 `font` 简写、`font-variant-caps`、`text-decoration-line`、`text-transform` 在层叠时展开；小型大写、下划线 / 删除线（含线型与颜色、从 `<g>` 传下来的装饰）、`fill=none`、隐藏的 `<tspan>` 按文字段写进 `a:rPr`；`currentColor`、带 alpha 的颜色、`oblique <角度>`、`text-anchor=inherit` 先解析；`display:none` / `visibility:hidden` 的文字不输出；`text-transform` 直接改写字符 | svg2ooxml 不写缺省字号（PowerPoint 按 18 pt 画）、不认字号关键字与 `font` 简写，装饰和小型大写只认写在 `<text>` 上的，`fill=none` 的文字被画成黑色，隐藏的文字照样输出 |
+| 逐字符定位的文字（`x` / `y` / `dx` / `dy` 列表）按 SVG 的 chunk 规则拆成普通文字（`text_chunks.py`）：每个带绝对坐标的字符起一个文本框并按 `text-anchor` 对齐，chunk 内的 `dx` 写成字距、`dy` 写成基线位移；已知字宽的字体（Arial / Times New Roman / Courier New 及其等宽度替代，`text_metrics.py`）里只是重述笔位的坐标（PDF 导出的 SVG）合并成一个文本框；把笔往回拉过前一个字符的 `dx`（上标下面再排下标）另起一个文本框，位置按字宽表算出 | svg2ooxml 每个字形一个左对齐的文本框，`text-anchor` 被忽略；负的字距在 LibreOffice 里不能把笔往回拉 |
 
 转换时传的策略：`image.colorspace_normalization=skip`（默认会丢位图透明通道）；
 `geometry.simplify_paths=False`、`detect_preset_shapes=False`（默认会把 16 段以上的折线按 1–1.5px 容差拟合成曲线，小图标走形）。

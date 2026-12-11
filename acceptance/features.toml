@@ -1146,9 +1146,21 @@ note = "Inline tspans with their own fill, font-weight, font-style, font-size (p
 [[feature]]
 id = "text.tspan-positioning"
 group = "text"
-status = "pending"
-tests = []
-note = "x/y lists and dx/dy lists become one frame per glyph at the accumulated positions, dx/dy on the text shift the anchor (pins in tests/defects/test_text_pins.py). DEFECTS (tests/defects/test_text_pending.py): an inline tspan with dx=30 keeps about one space (5.6 px) because svg2ooxml collapses the five no-break spaces written for it (test_inline_dx_gap_keeps_its_width); negative dx is ignored; text-anchor=middle is ignored for x lists, each glyph frame starts at its x (test_x_list_with_middle_anchor_centres_each_glyph); dy in em of a tspan with its own font size uses the parent's."
+status = "supported"
+tests = [
+  "tests/features/test_text_chunks.py::test_every_absolute_x_is_a_chunk_aligned_by_the_anchor",
+  "tests/features/test_text_chunks.py::test_characters_without_a_position_follow_their_chunk",
+  "tests/features/test_text_chunks.py::test_dx_and_dy_lists_are_spacing_and_shifts_in_one_box",
+  "tests/features/test_text_chunks.py::test_positions_that_restate_the_pen_stay_one_box",
+  "tests/features/test_text_chunks.py::test_a_dx_back_over_a_character_starts_a_frame_of_its_own",
+  "tests/features/test_text_chunks.py::test_a_subscript_under_a_superscript_as_the_corpus_writes_it",
+  "tests/features/test_text_chunks.py::test_lists_in_units_under_a_transform_and_with_styling",
+  "tests/features/test_text_chunks.py::test_a_list_text_is_schema_valid_and_keeps_every_character",
+  "tests/features/test_text_chunks.py::test_a_dx_gap_is_character_spacing_on_the_character_before_it",
+  "tests/features/test_text_chunks.py::test_a_dx_in_front_of_the_first_character_moves_the_text_and_a_dx_list_is_one_box",
+  "tests/test_text.py::test_dx_gap_keeps_the_words_apart_in_one_box",
+]
+note = "Lists of x / y / dx / dy position characters one by one. As in SVG's layout, every character with an absolute x or y starts a chunk, and each chunk becomes one text frame at its position, aligned by text-anchor on that position (x=\"100 150 200\" with middle: three frames centred on 100, 150, 200; svg2ooxml left-aligned every glyph at its x); characters without a position follow in the frame of their chunk (x=\"10 40\" for ABC: A, then BC); a new y alone starts a frame at the pen position. Inside a chunk a dx is character spacing on the character before it (a:rPr spc, exact) and a dy the baseline shift of the characters after it (see text.sub-superscript-dy); a dx in front of the first character moves the frame; em / % / units resolve as for text.position; styling of tspans and groups is kept. With a face whose metrics the converter knows (Arial, Helvetica, Times New Roman, Courier New and the Liberation equivalents) absolute positions that restate the pen position within 0.5 em, as SVGs exported from PDF write them, stay ONE frame with the difference as spacing; with any other face each positioned glyph keeps its own frame (exact start, more frames). A dx that moves the pen back beyond the character before it (a subscript set under a superscript: the corpus writes s, (1) raised, t-h lowered with dx=-15) starts a frame of its own at the pen position computed from the tabulated advances (svgpptx.text_metrics: exact for the faces above - Chromium's 27.77 px in the corpus form - an estimate within the difference of the real face's advances otherwise), and the chunk begins at its leftmost character as in Chromium; a smaller negative dx is negative spacing in the same frame. All positions: chromium_text_probes.CHUNKS and DX_GAPS. Per-glyph rotation stays unsupported (text.rotate-attribute)."
 
 [[feature]]
 id = "text.rotate-attribute"
