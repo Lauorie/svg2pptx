@@ -19,7 +19,7 @@ class Limits:
     # counted on the parsed document, every ``<use>`` expanded
     max_elements: int = 300_000        # elements of any kind; largest 809 (370x)
     max_drawn: int = 4000              # shapes, texts and images drawn, before and after preparation; largest 782 (5.1x)
-    max_path_cost: int = 100_000       # coordinate pairs of all outlines (drawn or not), those of curves and arcs five times; largest 8,375 (11.9x); 2 s
+    max_path_cost: int = 100_000       # coordinate pairs of all outlines (drawn or not), those of curves and arcs five times; largest 6,571 (15.2x); 2 s
     max_text_runs: int = 4000          # tspans and listed positions of all texts (each may become a text box); largest 355 (11x)
     max_text_runs_per_text: int = 2000  # the same for one text; largest 11 (180x); 2,000 take 2.6 s
     max_text_characters: int = 1_000_000  # characters of all text content; largest 8,563 (116x)
