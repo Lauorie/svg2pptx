@@ -8,7 +8,7 @@ measured in stroke widths of the marked shape unless ``markerUnits="userSpaceOnU
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple
 
 from lxml import etree
@@ -98,10 +98,13 @@ class ContentShape:
 
     node: etree._Element
     matrix: Matrix
+    _outline: List[Tuple[List[Point], bool]] = field(default_factory=list, compare=False, repr=False)  # worked out once: a marker is drawn many times
 
     def polylines(self) -> List[Tuple[List[Point], bool]]:
         """Its outline as polylines in content units, each with whether it is closed."""
-        return [([apply(self.matrix, x, y) for x, y in subpath.points()], subpath.closed) for subpath in outline_of(self.node)]
+        if not self._outline:
+            self._outline.extend(([apply(self.matrix, x, y) for x, y in subpath.points()], subpath.closed) for subpath in outline_of(self.node))
+        return self._outline
 
 
 def content_shapes(marker: etree._Element) -> Tuple[List[ContentShape], bool]:

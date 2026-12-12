@@ -22,6 +22,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from lxml import etree
 
+from .copy_allowance import BitmapAllowance
 from .cost import index_ids, local
 from .geometry import Matrix, element_matrix, format_matrix, linear_scale, multiply, parse_transform, tag
 from .lengths import fmt_number, to_user_units
@@ -160,8 +161,10 @@ def _paint(node: etree._Element, name: str, line: etree._Element) -> str:
 class _Marked:
     """One marked shape: decides slot by slot between the native end and a drawn copy."""
 
-    def __init__(self, shape: etree._Element, markers: Dict[str, MarkerDef], page_scale: float) -> None:
+    def __init__(self, shape: etree._Element, markers: Dict[str, MarkerDef], page_scale: float,
+                 contents: Dict[etree._Element, Tuple[List[ContentShape], bool]]) -> None:
         self.shape = shape
+        self.contents = contents  # the content shapes of every marker read so far: the same for every shape that carries it
         self.page_scale = page_scale or 1.0  # page pixels per user unit of the shape
         self.markers = markers
         self.width = self._stroke_width()
@@ -261,14 +264,16 @@ class _Marked:
                 pieces.append(etree.Element(tag("path"), {**paint, "d": data, "fill": "none"}))
         return pieces
 
-    def resolve(self, budget: int) -> int:
+    def resolve(self, budget: int, bitmaps: BitmapAllowance) -> int:
         """Decide every slot of the shape; returns the copies written (they are in ``self.copies``)."""
         last = len(self.vertices) - 1
         for slot in SLOTS:
             marker = self.markers.get(slot)
             if marker is None:
                 continue
-            shapes, simple = content_shapes(marker.node)
+            if marker.node not in self.contents:
+                self.contents[marker.node] = content_shapes(marker.node)
+            shapes, simple = self.contents[marker.node]
             if not marker.drawn or not self.vertices or (simple and not shapes) or (marker.stroke_units and self.width <= 0):
                 self.shape.attrib.pop(slot, None)
                 self.dropped += 1
@@ -278,6 +283,9 @@ class _Marked:
             places = {"marker-start": [0], "marker-end": [last], "marker-mid": list(range(1, last))}[slot]
             if len(places) > budget - len(self.copies):
                 logger.warning("markers left to the converter: more than %d copies in one document", MAX_INSTANCES)
+                continue
+            if not bitmaps.take(marker.node, len(places)):
+                logger.warning("markers left to the converter: their copies hold too many bitmaps")
                 continue
             for index in places:
                 vertex = self.vertices[index]
@@ -293,8 +301,10 @@ def draw_markers(root: etree._Element) -> MarkerStats:
     """Write every marker a native line end cannot stand for as shapes after its line. See the module text."""
     ids = index_ids(root)
     definitions: Dict[etree._Element, MarkerDef] = {}
+    contents: Dict[etree._Element, Tuple[List[ContentShape], bool]] = {}
     page = root_matrix(root)
     drawn = dropped = 0
+    bitmaps = BitmapAllowance()
     for shape in list(root.iter(*(tag(name) for name in MARKED))):
         if any(local(ancestor) in NOT_DRAWN for ancestor in shape.iterancestors()):
             continue
@@ -306,8 +316,8 @@ def draw_markers(root: etree._Element) -> MarkerStats:
                 markers[slot] = definitions.setdefault(target, read_marker(target))
         if not markers:
             continue
-        marked = _Marked(shape, markers, linear_scale(multiply(page, element_matrix(shape))))
-        drawn += marked.resolve(MAX_INSTANCES - drawn)
+        marked = _Marked(shape, markers, linear_scale(multiply(page, element_matrix(shape))), contents)
+        drawn += marked.resolve(MAX_INSTANCES - drawn, bitmaps)
         dropped += marked.dropped
         anchor = shape
         for group in marked.copies:  # after the shape, in drawing order: markers lie on top of their line

@@ -848,8 +848,10 @@ tests = [
   "tests/features/test_fill_rule.py::test_a_stroked_shape_keeps_its_own_outline_for_the_stroke",
   "tests/features/test_fill_rule.py::test_curves_survive_when_only_whole_contours_are_dropped",
   "tests/features/test_fill_rule.py::test_contours_that_meet_in_a_vertex_or_share_an_edge_are_reported",
+  "tests/test_robustness_paint.py::test_an_outline_that_crosses_itself_a_few_times_is_still_resolved",
+  "tests/test_robustness_paint.py::test_such_an_outline_converts_at_once_and_is_reported",
 ]
-note = "fill-rule. evenodd is what DrawingML does. nonzero (the default): nested same-direction contours and self-crossing or mutually crossing contours are rewritten to the outline of the nonzero region (fill_rule; pixel-equal to Chromium in the test, curves become polylines only when contours cross). Contours that touch in a vertex or share an edge are not resolved: drawn even-odd and reported as fill.rule."
+note = "fill-rule. evenodd is what DrawingML does. nonzero (the default): nested same-direction contours and self-crossing or mutually crossing contours are rewritten to the outline of the nonzero region (fill_rule; pixel-equal to Chromium in the test, curves become polylines only when contours cross). Contours that touch in a vertex or share an edge are not resolved: drawn even-odd and reported as fill.rule. So is an outline with more than 4000 crossings or more analysis work than the bound for one shape or one document allows (crossings grow with the square of the points)."
 
 [[feature]]
 id = "fill.linear-gradient"

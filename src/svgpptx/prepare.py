@@ -24,8 +24,8 @@ from .complexity import check_structure as check_complexity
 from .css import inline_css, normalise_font_weights
 from .css_geometry import apply_css_geometry
 from .dashes import limit_dashes
-from .fill_rule import resolve_fill_rules
 from .external_resources import drop_external_resources
+from .fill_rule import resolve_fill_rules
 from .gradient_plans import PaintPlan, plan_gradients
 from .lenient import parse_svg
 from .limits import DEFAULT_LIMITS, Limits
@@ -157,6 +157,8 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     fill_rules = resolve_fill_rules(root)  # after the markers: they are placed on the outline as written
     if fill_rules.unresolved:
         unsupported = merge(unsupported, ("fill.rule",))
+    if drawn_markers.drawn or fill_rules.resolved:
+        check_drawn(root, limits)  # the markers drawn and the outlines split in two are shapes: over the limit, refused before the steps below work on them
     dashes = limit_dashes(root, limits)  # after the path data is normalised, before svg2ooxml expands the dashes
     transforms = normalise_transforms(root)
     elliptical = rounded_rects_to_paths(root)  # needs the final transforms

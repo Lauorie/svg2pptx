@@ -5,7 +5,8 @@ draw it differently (``<use stroke="red">`` beside a plain one). A pass that wri
 the element therefore needs one copy per context. ``Walker`` visits the document tree first, then the targets of the
 uses it met, each with the context the use gives it; a target met again in another context (as told by ``key``) is
 copied - as the document had it - into a ``<defs>`` at the end of the document and the use is pointed at the copy. Copies are bounded by
-``max_copied`` elements; beyond that a target keeps the look of the first context it was drawn in.
+``max_copied`` elements and by what they hold in embedded bitmaps (``copy_allowance``); beyond that a target keeps
+the look of the first context it was drawn in.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from typing import Callable, Deque, Dict, Generic, Hashable, List, Optional, Tup
 
 from lxml import etree
 
+from .copy_allowance import BitmapAllowance
 from .cost import children, href_target, index_ids, local
 from .geometry import XLINK_HREF, tag
 
@@ -41,6 +43,7 @@ class Walker(Generic[Context]):
         self._written: Dict[etree._Element, Dict[str, str]] = {}  # the attributes of every visited element as they were
         self._uses: Deque[Tuple[etree._Element, Context]] = deque()
         self._budget = max_copied
+        self._bitmaps = BitmapAllowance()
         self._holder: Optional[etree._Element] = None
         self.copied = 0  # use targets copied
         self._serial = 0
@@ -83,6 +86,9 @@ class Walker(Generic[Context]):
         size = sum(1 for _ in target.iter())
         if size > self._budget:
             logger.warning("a <use> target drawn in several styles is not copied again: over the bound")
+            return None
+        if not self._bitmaps.take(target):
+            logger.warning("a <use> target drawn in several styles is not copied again: its bitmaps are over the bound")
             return None
         self._budget -= size
         clone = copy.deepcopy(target)

@@ -16,10 +16,14 @@ is computed and written in place of the contours:
 Without crossings the curves of the kept contours are written as they were; with crossings the outline is a polygon
 (curves in 24 steps). A stroked shape is split in two: the fill with the new outline, then the stroke with the
 old one. Contours that touch in a vertex or run along each other are not resolved (``unresolved``; reported as
-``fill.rule``).
+``fill.rule``), and neither is an outline whose analysis would take too long: the crossings of a contour grow with
+the square of its points (a zigzag of 800 points crosses itself 240,000 times and took 100 s), so the segment
+pairs looked at, the crossings found and the point-in-loop tests are counted (``_Work``) against a bound for the
+shape and for the document.
 """
 from __future__ import annotations
 
+import bisect
 import copy
 import logging
 import math
@@ -39,6 +43,9 @@ FILLED = ("path", "polygon", "polyline")
 NOT_FILLED_HERE = frozenset(("clipPath", "mask", "pattern"))
 MAX_POINTS = 4000       # outline points of one shape that are analysed
 TIME_BUDGET = 2.0       # seconds per document
+MAX_CROSSINGS = 4000    # crossings of one shape; a five-pointed star has 5, a zigzag of 100 points 3,700
+SHAPE_WORK = 2_000_000  # segment pairs and point-in-loop steps spent on one shape (about 0.3 s)
+DOCUMENT_WORK = 12_000_000  # the same for all shapes of a document (about 2 s)
 NEAR = 1e-7             # as a share of a segment: closer to its end counts as "in the vertex"
 Loop = List[Point]
 Crossing = Tuple[int, int, float, int, int, float, Point]  # loop, segment, share along it - twice - and the point
@@ -50,6 +57,26 @@ class FillRuleStats:
 
     resolved: int = 0     # shapes whose outline was rewritten
     unresolved: int = 0   # shapes whose contours touch or overlap in a way that is not analysed (drawn even-odd)
+
+
+class _TooMuchWorkError(Exception):
+    """The analysis of an outline is over its bound."""
+
+
+class _Work:
+    """Counts the steps of the analysis of one document; ``shape()`` starts the allowance of the next shape."""
+
+    def __init__(self, document: int = DOCUMENT_WORK, shape: int = SHAPE_WORK) -> None:
+        self.left, self._per_shape, self._shape_left = document, shape, shape
+
+    def shape(self) -> None:
+        self._shape_left = min(self._per_shape, self.left)
+
+    def spend(self, steps: int) -> None:
+        self.left -= steps
+        self._shape_left -= steps
+        if self._shape_left < 0:
+            raise _TooMuchWorkError
 
 
 def _cross(a: Point, b: Point) -> float:
@@ -75,8 +102,9 @@ def _meet(p: Point, p2: Point, q: Point, q2: Point) -> Optional[Tuple[float, flo
     return -1.0, -1.0  # through a vertex
 
 
-def _crossings(loops: Sequence[Loop]) -> Optional[List[Crossing]]:
+def _crossings(loops: Sequence[Loop], work: Optional[_Work] = None) -> Optional[List[Crossing]]:
     """Every point where two segments cross; None when contours meet in a vertex or overlap (not analysed)."""
+    work = work or _Work()
     segments = []
     for index, loop in enumerate(loops):
         for at, start in enumerate(loop):
@@ -85,9 +113,9 @@ def _crossings(loops: Sequence[Loop]) -> Optional[List[Crossing]]:
     segments.sort(key=lambda entry: entry[0])
     found: List[Crossing] = []
     for position, (_, right, low, high, loop_a, at_a, start_a, end_a) in enumerate(segments):
-        for left, _, low_b, high_b, loop_b, at_b, start_b, end_b in segments[position + 1:]:
-            if left > right:
-                break
+        ahead = bisect.bisect_right(segments, right, lo=position + 1, key=lambda entry: entry[0])
+        work.spend(ahead - position)  # the segments whose span along x overlaps this one's
+        for _left, _, low_b, high_b, loop_b, at_b, start_b, end_b in segments[position + 1:ahead]:
             if low_b > high or high_b < low:
                 continue
             size = len(loops[loop_a])
@@ -100,6 +128,8 @@ def _crossings(loops: Sequence[Loop]) -> Optional[List[Crossing]]:
                 return None
             point = (start_a[0] + (end_a[0] - start_a[0]) * meeting[0], start_a[1] + (end_a[1] - start_a[1]) * meeting[0])
             found.append((loop_a, at_a, meeting[0], loop_b, at_b, meeting[1], point))
+            if len(found) > MAX_CROSSINGS:
+                raise _TooMuchWorkError
     return found
 
 
@@ -151,8 +181,10 @@ def _inside(point: Point, loop: Loop) -> bool:
     return inside
 
 
-def _boundaries(loops: Sequence[Loop]) -> List[bool]:
+def _boundaries(loops: Sequence[Loop], work: Optional[_Work] = None) -> List[bool]:
     """For each loop of a family that only nests or touches: whether it separates winding zero from winding not zero."""
+    work = work or _Work()
+    points = sum(len(loop) for loop in loops)
     signs = [(1 if area > 0 else -1) if abs(area := _area(loop)) > 1e-12 else 0 for loop in loops]
 
     def winding(point: Point) -> int:
@@ -163,6 +195,7 @@ def _boundaries(loops: Sequence[Loop]) -> List[bool]:
         if not sign:
             kept.append(False)
             continue
+        work.spend(2 * points)  # each side of the loop is tested against every loop
         at = max(range(len(loop)), key=lambda index: math.dist(loop[index], loop[(index + 1) % len(loop)]))
         (x1, y1), (x2, y2) = loop[at], loop[(at + 1) % len(loop)]
         step = 1e-4
@@ -186,9 +219,18 @@ def _subpath_data(subpaths: Sequence[Subpath]) -> str:
     return " ".join(parts)
 
 
-def nonzero_outline(subpaths: Sequence[Subpath]) -> Tuple[Optional[str], bool]:
+def nonzero_outline(subpaths: Sequence[Subpath], work: Optional[_Work] = None) -> Tuple[Optional[str], bool]:
     """Path data whose even-odd fill is the nonzero fill of ``subpaths``; (None, True) when they are fine as they are,
-    (None, False) when they are not analysed."""
+    (None, False) when they are not analysed (contours that touch or overlap, or more work than ``work`` allows)."""
+    work = work or _Work()
+    work.shape()
+    try:
+        return _nonzero_outline(subpaths, work)
+    except _TooMuchWorkError:
+        return None, False
+
+
+def _nonzero_outline(subpaths: Sequence[Subpath], work: _Work) -> Tuple[Optional[str], bool]:
     loops: List[Loop] = []
     sources: List[Subpath] = []
     for subpath in subpaths:
@@ -205,15 +247,15 @@ def nonzero_outline(subpaths: Sequence[Subpath]) -> Tuple[Optional[str], bool]:
         return None, True
     if sum(len(loop) for loop in loops) > MAX_POINTS:
         return None, len(loops) == 1
-    crossings = _crossings(loops)
+    crossings = _crossings(loops, work)
     if crossings is None:
         return None, False
     if not crossings:
-        kept = _boundaries(loops)
+        kept = _boundaries(loops, work)
         return (None, True) if all(kept) else (_subpath_data([source for source, keep in zip(sources, kept, strict=True) if keep]), True)
     separate = _uncross(loops, crossings)
     separate = [loop for loop in separate if len(loop) >= 3]
-    kept = _boundaries(separate)
+    kept = _boundaries(separate, work)
     if all(kept):
         return None, True  # no region is wound round twice: even-odd fills the same
     return _polygon_data([loop for loop, keep in zip(separate, kept, strict=True) if keep]), True
@@ -249,6 +291,7 @@ def resolve_fill_rules(root: etree._Element) -> FillRuleStats:
     """Rewrite the outline of every nonzero-filled shape whose contours nest or cross. See the module text."""
     resolved = unresolved = 0
     deadline = time.monotonic() + TIME_BUDGET
+    work = _Work()
     for node in list(root.iter(*(tag(name) for name in FILLED))):
         if (node.get("fill") or "#000").strip() == "none" or (node.get("fill-rule") or "nonzero").strip() == "evenodd":
             continue
@@ -257,7 +300,7 @@ def resolve_fill_rules(root: etree._Element) -> FillRuleStats:
         if time.monotonic() > deadline:
             logger.warning("fill rules: time budget used up; the remaining shapes are left as they are")
             break
-        data, analysed = nonzero_outline(outline_of(node))
+        data, analysed = nonzero_outline(outline_of(node), work)
         if not analysed:
             unresolved += 1
         elif data is not None:

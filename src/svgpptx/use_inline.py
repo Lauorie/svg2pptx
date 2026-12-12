@@ -4,7 +4,9 @@ svg2ooxml expands a ``<use>`` itself, but a shape drawn that way loses its marke
 ``gradient_plans`` and ``markers`` tag shapes with), and has its dashes laid out without the transform of the use.
 A ``<use x y transform>`` is by definition a group with ``transform`` followed by ``translate(x, y)`` around a copy
 of its target; that group is written here for every use whose target holds a shape that needs it (a gradient paint,
-a marker, a dash pattern). A ``<symbol>`` or ``<svg>`` target that sets up a viewport of its own stays a ``<use>``.
+a marker, a dash pattern). A ``<symbol>`` or ``<svg>`` target that sets up a viewport of its own stays a ``<use>``,
+and so does a use whose copy would hold more embedded bitmaps than ``copy_allowance`` allows: the bitmap pass
+writes that one out once the pictures are processed.
 """
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ from typing import Dict, List, Optional, Set
 
 from lxml import etree
 
+from .copy_allowance import BitmapAllowance
 from .cost import href_target, index_ids, local
 from .geometry import XLINK_HREF, tag
 from .lengths import fmt_number, to_user_units
@@ -43,6 +46,7 @@ class _Inliner:
         self.ids = index_ids(root)
         self._wanted: Dict[etree._Element, bool] = {}
         self.written: List[etree._Element] = []  # targets written out at least once
+        self.bitmaps = BitmapAllowance()
 
     def wanted(self, target: etree._Element) -> bool:
         """Whether anything drawn by ``target`` needs its own copy (uses inside it followed, cycles ending)."""
@@ -73,7 +77,7 @@ class _Inliner:
             return None
         if name == "symbol" and any(target.get(key) is not None for key in VIEWPORT):
             return None
-        if not self.wanted(target):
+        if not self.wanted(target) or not self.bitmaps.take(target):
             return None
         group = etree.Element(tag("g"))
         for key, value in use.attrib.items():
@@ -149,5 +153,7 @@ def inline_uses(root: etree._Element) -> int:
         written += progress
         if not progress:
             break
+    if inliner.bitmaps.refused:
+        logger.warning("uses of gradient-painted, marked or dashed shapes left to the bitmap pass: their copies hold too many bitmaps")
     _drop_unused(root, inliner.written)
     return written
