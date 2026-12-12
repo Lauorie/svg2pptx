@@ -83,7 +83,7 @@ def inherited_values(root: etree._Element, names: Sequence[str], ids: Dict[str, 
         if settled == uses:
             return shapes
         uses = settled
-    highest = [None] * len(names)   # not settled: every use's value may reach every shape
+    highest: List[Optional[str]] = [None] * len(names)   # not settled: every use's value may reach every shape
     for values in uses.values():
         highest = [_costlier(highest[i], values[i], weight) for i in range(len(names))]
     return {node: tuple(value if value is not None else highest[i] for i, value in enumerate(values)) for node, values in shapes.items()}

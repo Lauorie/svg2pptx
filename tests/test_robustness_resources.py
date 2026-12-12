@@ -19,14 +19,14 @@ from svgpptx.text_spacing import SPACING_LIMIT, spacing_attribute
 
 NS = "http://www.w3.org/2000/svg"
 CHILD = r"""
-import json, resource, sys, time, tempfile
+import json, resource, sys, time
 from pathlib import Path
 from svgpptx import Converter, ConverterConfig, IsolationConfig
 svg = open(sys.argv[1], encoding="utf-8").read()
 converter = Converter(ConverterConfig(isolation=IsolationConfig(enabled=False)))  # in this process: its memory is what is measured
 before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 started = time.monotonic()
-result = converter.convert_text(svg, Path(tempfile.mkdtemp()) / "a.pptx")
+result = converter.convert_text(svg, Path(sys.argv[2]) / "a.pptx")
 print(json.dumps({"ok": result.ok, "code": result.error_code.value if result.error_code else None,
                   "seconds": time.monotonic() - started, "extra_mb": (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before) / 1024,
                   "stats": dict(result.stats)}))
@@ -36,7 +36,7 @@ print(json.dumps({"ok": result.ok, "code": result.error_code.value if result.err
 def measure(svg: str, tmp_path: Path, timeout: float = 90.0) -> Dict[str, Any]:
     source = tmp_path / "in.svg"
     source.write_text(svg, encoding="utf-8")
-    done = subprocess.run([sys.executable, "-c", CHILD, str(source)], capture_output=True, text=True, timeout=timeout)
+    done = subprocess.run([sys.executable, "-c", CHILD, str(source), str(tmp_path)], capture_output=True, text=True, timeout=timeout)
     assert done.returncode == 0, done.stderr[-400:]
     return json.loads(done.stdout.strip().splitlines()[-1])
 
@@ -88,7 +88,7 @@ def test_a_reference_cycle_does_not_loop(tmp_path: Path) -> None:
 
 
 def test_a_gradient_with_thousands_of_stops_is_refused(tmp_path: Path) -> None:
-    stops = "".join(f"<stop offset='{i / 5000}' stop-color='red'/>" for i in range(5000))
+    stops = "".join(f"<stop offset='{i / 8000}' stop-color='red'/>" for i in range(8000))  # 5,000 take 7 s and are allowed
     out = measure(doc(f"<defs><linearGradient id='g'>{stops}</linearGradient></defs><rect width='50' height='50' fill='url(#g)'/>"), tmp_path)
     assert out["code"] == ErrorCode.TOO_COMPLEX.value
 

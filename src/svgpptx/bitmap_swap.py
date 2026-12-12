@@ -135,7 +135,7 @@ def count_certain(root: etree._Element) -> int:
         if node.tag == tag("image"):
             found += _is_embedded(node.get("href") or node.get(XLINK_HREF) or "")
         else:
-            found += bool("".join(node.itertext()).strip())
+            found += bool("".join(str(piece) for piece in node.itertext()).strip())
     return found
 
 
