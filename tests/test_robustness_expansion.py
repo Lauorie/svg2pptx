@@ -50,7 +50,7 @@ DENSE = {
     "in em": doc(f'<path d="{ZIGZAG}" stroke="black" fill="none" stroke-dasharray="0.004em"/>'),
     "in millimetres on a use": doc('<use href="#p" stroke="black" fill="none" stroke-dasharray="0.01mm"/>', f'<path id="p" d="{ZIGZAG}"/>'),
     "by a style sheet": doc(f'<style>path{{stroke-dasharray:0.05 0.05}}</style><path d="{ZIGZAG}" stroke="black" fill="none"/>'),
-    "with a zero entry": doc(f'<path d="{ZIGZAG}" stroke="black" fill="none" stroke-dasharray="0 0.05"/>'),
+    "with a zero gap": doc(f'<path d="{ZIGZAG}" stroke="black" fill="none" stroke-dasharray="0.03 0.05 0.02 0"/>'),
     "on a polyline through use": doc('<use href="#p" stroke="black" fill="none" stroke-dasharray="0.05"/>',
                                       '<polyline id="p" points="' + " ".join(f"{750 if i % 2 else 50},{i * 0.5}" for i in range(1000)) + '"/>'),
     "on a long rect in inches": doc('<rect width="700in" height="5" stroke="black" fill="none" stroke-dasharray="0.05"/>'),

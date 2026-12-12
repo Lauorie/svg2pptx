@@ -611,16 +611,39 @@ note = "CSS transform values that cannot become a 2D matrix here: 3D functions (
 [[feature]]
 id = "stroke.paint"
 group = "stroke"
-status = "pending"
-tests = []
-note = "stroke colour (solid), incl. stroke=none and no stroke. Pending: D-candidates in tests/defects/test_stroke_pending.py: currentColor with stroke-width drops the stroke; rgba()/hsla() alpha lost; transparent is black without a width; fallback colour ignored."
+status = "supported"
+tests = [
+  "tests/features/test_stroke_properties.py::test_stroke_paint_without_an_explicit_width",
+  "tests/features/test_stroke_properties.py::test_no_stroke_attribute_means_no_outline",
+  "tests/features/test_stroke_properties.py::test_stroke_is_inherited_from_a_group_and_a_child_can_replace_or_remove_it",
+  "tests/features/test_stroke_properties.py::test_current_color_stroke_with_a_width",
+  "tests/features/test_stroke_properties.py::test_a_transparent_stroke_paints_nothing",
+  "tests/features/test_stroke_properties.py::test_the_alpha_of_a_stroke_colour",
+  "tests/features/test_stroke_properties.py::test_a_missing_stroke_server_with_a_fallback",
+  "tests/features/test_paint_cascade.py::test_a_group_stroke_reaches_a_child_that_sets_its_own_width",
+  "tests/features/test_paint_cascade.py::test_a_current_color_stroke_takes_the_color_of_the_element_that_uses_it",
+  "tests/features/test_paint_cascade.py::test_text_is_outlined_only_when_it_has_a_stroke_and_inherits_by_the_same_rules",
+]
+note = "stroke colour (solid), incl. stroke=none, no stroke, currentColor, inherit, rgba()/hsla() alpha, transparent and a fallback colour after a missing server. The paint cascade is resolved per element before conversion (paint_cascade), so a stroke set on a group or a <use> reaches children that set their own width, cap, join or dashes."
 
 [[feature]]
 id = "stroke.width"
 group = "stroke"
-status = "pending"
-tests = []
-note = "stroke-width, incl. under scale transforms. Pending: Units, default and scaling are right. D-candidates: width 0 becomes a 1 EMU hairline; percentage read as px; a child stroke-width with the stroke inherited from a group drops the stroke."
+status = "approximate"
+tests = [
+  "tests/features/test_stroke_properties.py::test_stroke_width_units_and_invalid_values",
+  "tests/features/test_stroke_properties.py::test_stroke_width_default_is_one_pixel_and_scales_with_the_group",
+  "tests/features/test_stroke_properties.py::test_a_non_uniform_scale_gives_one_width_the_geometric_mean_of_the_scales",
+  "tests/features/test_stroke_properties.py::test_a_zero_width_stroke_is_no_stroke",
+  "tests/features/test_stroke_properties.py::test_a_percentage_width_refers_to_the_viewport_diagonal",
+  "tests/features/test_stroke_properties.py::test_a_child_width_with_the_stroke_inherited",
+  "tests/features/test_stroke_properties.py::test_a_child_stroke_style_with_the_stroke_inherited",
+  "tests/features/test_stroke_properties.py::test_the_group_width_reaches_a_child_with_its_own_stroke_colour",
+  "tests/features/test_paint_cascade.py::test_each_stroke_property_is_inherited_on_its_own",
+  "tests/features/test_paint_cascade.py::test_the_cascade_runs_through_use",
+  "tests/features/test_paint_cascade.py::test_one_target_used_in_two_differently_styled_places_is_painted_for_each",
+]
+note = "stroke-width in every unit, percentages (viewport diagonal), inherited and through <use>, scaled by transforms and the viewBox. Approximate only under a non-uniform scale or skew: DrawingML has one line width, the geometric mean of the two scales is written (exact for uniform scales)."
 
 [[feature]]
 id = "stroke.opacity"
@@ -636,37 +659,65 @@ note = "stroke-opacity."
 [[feature]]
 id = "stroke.dasharray"
 group = "stroke"
-status = "pending"
-tests = []
-note = "stroke-dasharray, incl. an odd number of values (repeated), percentages and zero-length dashes. Pending: Lists, odd counts and units are right. D-candidates: zero entries dropped; negatives accepted; percentages read as px; dashes not scaled by transforms; child dasharray ignored when the stroke is inherited."
+status = "supported"
+tests = [
+  "tests/features/test_stroke_properties.py::test_dash_lists_including_odd_counts_and_other_separators",
+  "tests/features/test_stroke_properties.py::test_solid_lines",
+  "tests/features/test_stroke_properties.py::test_dashes_follow_the_style_attribute_and_do_not_depend_on_the_width",
+  "tests/features/test_stroke_properties.py::test_zero_length_dashes_and_gaps",
+  "tests/features/test_stroke_properties.py::test_dashes_of_zero_length_with_butt_caps_draw_no_stroke_at_all",
+  "tests/features/test_stroke_properties.py::test_dashes_of_zero_length_with_round_or_square_caps_are_dots",
+  "tests/features/test_stroke_properties.py::test_a_negative_dash_makes_the_list_invalid",
+  "tests/features/test_stroke_properties.py::test_percentage_dashes",
+  "tests/features/test_stroke_properties.py::test_dashes_scale_with_the_transform",
+  "tests/features/test_stroke_dash_geometry.py::test_dashes_scale_with_the_transform",
+  "tests/features/test_stroke_dash_geometry.py::test_non_scaling_stroke_keeps_its_dashes_in_page_pixels",
+  "tests/features/test_stroke_dash_geometry.py::test_dashes_scale_with_the_view_box",
+  "tests/features/test_stroke_dash_geometry.py::test_dashes_through_use",
+  "tests/features/test_paint_cascade.py::test_dashes_offset_limit_and_opacity_are_inherited_one_by_one",
+]
+note = "stroke-dasharray as a:custDash: odd lists doubled, units and percentages, zero-length dashes (dots with round/square caps, nothing with butt caps), invalid lists ignored; dashes are scaled by transforms, the viewBox and through <use> (stroke_geometry). Patterns denser than the robustness limit are drawn solid and counted (dashes_dropped)."
 
 [[feature]]
 id = "stroke.dashoffset"
 group = "stroke"
-status = "pending"
-tests = []
-note = "stroke-dashoffset. Pending: Offsets are right when the element has its own stroke. D-candidate D-S1: ignored when the stroke is inherited from a group."
+status = "supported"
+tests = [
+  "tests/features/test_stroke_properties.py::test_dash_offset_shifts_the_pattern",
+  "tests/features/test_stroke_properties.py::test_dash_offset_from_a_style_and_for_any_stroke_width",
+  "tests/features/test_stroke_dash_geometry.py::test_the_offset_scales_with_the_dashes",
+]
+note = "stroke-dashoffset: DrawingML has no offset, the pattern is rotated so that it starts where SVG starts it; scaled with the dashes."
 
 [[feature]]
 id = "stroke.linecap"
 group = "stroke"
-status = "pending"
-tests = []
-note = "stroke-linecap butt, round, square. Pending: Right with its own stroke. D-candidate D-S1: child linecap ignored when the stroke is inherited."
+status = "supported"
+tests = [
+  "tests/features/test_stroke_properties.py::test_linecap",
+  "tests/features/test_stroke_properties.py::test_linecap_inherited_from_a_group_and_from_a_class",
+]
+note = "butt / round / square as a:ln@cap, also inherited and from CSS."
 
 [[feature]]
 id = "stroke.linejoin"
 group = "stroke"
-status = "pending"
-tests = []
-note = "stroke-linejoin miter, round, bevel (SVG 2 miter-clip, arcs). Pending: Right with its own stroke (miter-clip and arcs fall back to miter like Chromium). D-candidate D-S1 as for linecap."
+status = "supported"
+tests = [
+  "tests/features/test_stroke_properties.py::test_linejoin_kind",
+  "tests/features/test_stroke_properties.py::test_linejoin_on_shapes_with_their_own_stroke",
+]
+note = "miter / round / bevel as a:miter / a:round / a:bevel, also inherited; miter-clip and arcs fall back to miter as in Chromium."
 
 [[feature]]
 id = "stroke.miterlimit"
 group = "stroke"
-status = "pending"
-tests = []
-note = "stroke-miterlimit. Pending: D-candidate: a:miter lim is limit x 1000 where the schema wants limit x 100000 (miterlimit 4 gives 4000 not 400000)."
+status = "supported"
+tests = [
+  "tests/features/test_stroke_properties.py::test_round_and_bevel_joins_carry_no_limit",
+  "tests/features/test_stroke_properties.py::test_the_miter_limit_is_written_in_thousandths_of_a_percent",
+]
+note = "stroke-miterlimit as a:miter@lim in 1/1000 percent (the converter wrote it a hundred times too small; scale_miter_limits repairs it)."
 
 [[feature]]
 id = "stroke.gradient"
@@ -678,6 +729,7 @@ tests = [
   "tests/features/test_stroke_line.py::test_stroke_opacity_is_carried_into_every_stop_of_a_gradient_stroke",
   "tests/features/test_stroke_line.py::test_user_space_gradient_stroke_covering_the_box_keeps_its_direction",
   "tests/features/test_stroke_line.py::test_a_pattern_stroke_is_a_preset_hatch_and_is_reported",
+  "tests/features/test_gradient_geometry.py::test_a_gradient_stroke_follows_the_same_rules",
 ]
 note = "Stroke painted with a gradient or a pattern. A gradient stroke becomes a gradient fill of the outline (the line gradient is bound to the shape box). Same limits as fill.linear-gradient for diagonals. Pattern strokes are reported as fill.pattern."
 
@@ -695,16 +747,27 @@ note = "vector-effect: non-scaling-stroke. Measured: non-scaling-stroke keeps th
 [[feature]]
 id = "stroke.path-length"
 group = "stroke"
-status = "pending"
-tests = []
-note = "pathLength (scales dash lengths and offsets). Pending: D-candidate: pathLength ignored; dashes not scaled."
+status = "supported"
+tests = [
+  "tests/features/test_stroke_properties.py::test_path_length_scales_the_dashes",
+  "tests/features/test_stroke_dash_geometry.py::test_path_length_is_the_measure_of_the_dashes",
+  "tests/features/test_stroke_dash_geometry.py::test_a_path_length_that_is_not_a_positive_number_is_ignored",
+  "tests/features/test_stroke_dash_geometry.py::test_path_length_and_a_transform_multiply",
+]
+note = "pathLength rescales dashes and offset by true length / pathLength on path, line, polyline, polygon, rect, circle, ellipse; invalid values ignored."
 
 [[feature]]
 id = "stroke.paint-order"
 group = "stroke"
-status = "pending"
-tests = []
-note = "paint-order (SVG 2): stroke below the fill, on shapes and on text. Pending: Set directly on a shape: stroke-only plus fill-only shapes, correct. D-candidate: inherited from a group is ignored. Text halos cannot be expressed: reported as stroke.paint-order (detector). tests/defects/test_stroke_paint_order.py."
+status = "approximate"
+tests = [
+  "tests/features/test_stroke_paint_order.py::test_a_paint_order_set_on_the_shape_becomes_a_stroke_shape_below_a_fill_shape",
+  "tests/features/test_stroke_paint_order.py::test_the_normal_order_stays_one_shape_with_fill_and_outline",
+  "tests/features/test_stroke_paint_order.py::test_paint_order_inherited_from_a_group_is_applied",
+  "tests/features/test_stroke_paint_order.py::test_text_with_the_stroke_below_the_fill_is_reported",
+  "tests/features/test_stroke_paint_order.py::test_text_with_nothing_to_reorder_and_shapes_are_not_reported",
+]
+note = "paint-order (SVG 2). Shapes: stroke-first is drawn exactly as a stroke-only shape below a fill-only shape, also when inherited from a group or CSS. Text: a DrawingML run draws its outline above its fill and cannot reorder them, so text with a visible stroke below its fill is reported (unsupported: stroke.paint-order) and drawn with the outline on top."
 
 # ======== fill: 填充 ========
 
@@ -728,16 +791,25 @@ note = "fill colour, incl. the default black and fill=none."
 [[feature]]
 id = "fill.color-syntax"
 group = "fill"
-status = "pending"
-tests = []
-note = "#rgb, #rrggbb, #rgba, #rrggbbaa, rgb(), rgba(), hsl(), hsla(), named colours, transparent, CSS Color 4 functions. Pending: D-candidates in tests/defects/test_fill_pending.py: #rgba/#rrggbbaa/rgba()/hsla() lose alpha; transparent paints black; hwb()/lab()/color() paint black. hsl() and oklch() are right."
+status = "supported"
+tests = [
+  "tests/features/test_fill_paint.py::test_hsl_and_oklch_are_converted",
+  "tests/features/test_fill_paint.py::test_the_alpha_of_a_colour_is_kept",
+  "tests/features/test_fill_paint.py::test_transparent_paints_nothing",
+  "tests/features/test_fill_paint.py::test_css_color_4_functions",
+]
+note = "#rgb, #rrggbb, #rgba, #rrggbbaa, rgb(), rgba(), hsl(), hsla(), named colours, transparent, CSS Color 4 functions (oklch, oklab, lab, lch, color(), hwb) converted to sRGB; the alpha of a colour multiplies the opacity."
 
 [[feature]]
 id = "fill.currentcolor"
 group = "fill"
-status = "pending"
-tests = []
-note = "currentColor resolves to the inherited color property. Pending: Works on the element and by CSS. D-candidate: the keyword is resolved on the group instead of inherited (child colour ignored); see tests/defects/test_fill_pending.py."
+status = "supported"
+tests = [
+  "tests/features/test_fill_paint.py::test_current_color_resolves_to_the_color_property",
+  "tests/features/test_fill_paint.py::test_the_keyword_is_inherited_not_its_value",
+  "tests/features/test_paint_cascade.py::test_fill_inheritance_keywords_and_current_color",
+]
+note = "currentColor resolves to the color property of the element that uses it (the keyword is inherited, not its value); inherit and CSS too."
 
 [[feature]]
 id = "fill.opacity"
@@ -754,21 +826,35 @@ note = "fill-opacity."
 [[feature]]
 id = "fill.group-opacity"
 group = "fill"
-status = "pending"
-tests = []
-note = "opacity on a shape and on a group (a group's opacity applies to the group composited as a whole). Pending: Flat groups and shapes are right. D-candidate: opacity on a group that contains another group is lost; per-child alpha also differs from group compositing by up to 64/255 in overlaps (characterised)."
+status = "approximate"
+tests = [
+  "tests/features/test_fill_paint.py::test_opacity_on_a_shape_scales_fill_and_outline_and_multiplies_with_the_other_opacities",
+  "tests/features/test_fill_paint.py::test_group_opacity_is_applied_to_every_child_of_a_flat_group",
+  "tests/features/test_fill_paint.py::test_overlapping_children_of_a_group_are_blended_one_by_one_with_a_bounded_error",
+  "tests/features/test_fill_paint.py::test_group_opacity_survives_a_nested_group",
+]
+note = "opacity on shapes multiplies fill and stroke opacity (exact); group opacity is given to every child, also through nested groups (exact while children do not overlap). Approximate where children of a translucent group overlap: SVG blends the group as one layer, DrawingML has no group alpha, so the overlap is darker; the error is bounded by measurement in the test."
 
 [[feature]]
 id = "fill.rule"
 group = "fill"
-status = "pending"
-tests = []
-note = "fill-rule nonzero / evenodd on self-intersecting paths and holes. Pending: evenodd and opposite-winding holes are exact. D-candidate: nonzero with same-direction nested or self-crossing contours is drawn even-odd with no warning."
+status = "approximate"
+tests = [
+  "tests/features/test_fill_rule.py::test_even_odd_of_the_written_outline_is_nonzero_of_the_original",
+  "tests/features/test_fill_rule.py::test_a_contour_inside_another_wound_the_same_way_is_not_a_hole",
+  "tests/features/test_fill_rule.py::test_a_pentagram_is_its_ten_cornered_outline",
+  "tests/features/test_fill_rule.py::test_even_odd_keeps_the_nested_contours_as_subpaths_of_one_path",
+  "tests/features/test_fill_rule.py::test_what_even_odd_fills_alike_is_left_as_written",
+  "tests/features/test_fill_rule.py::test_a_stroked_shape_keeps_its_own_outline_for_the_stroke",
+  "tests/features/test_fill_rule.py::test_curves_survive_when_only_whole_contours_are_dropped",
+  "tests/features/test_fill_rule.py::test_contours_that_meet_in_a_vertex_or_share_an_edge_are_reported",
+]
+note = "fill-rule. evenodd is what DrawingML does. nonzero (the default): nested same-direction contours and self-crossing or mutually crossing contours are rewritten to the outline of the nonzero region (fill_rule; pixel-equal to Chromium in the test, curves become polylines only when contours cross). Contours that touch in a vertex or share an edge are not resolved: drawn even-odd and reported as fill.rule."
 
 [[feature]]
 id = "fill.linear-gradient"
 group = "fill"
-status = "approximate"
+status = "supported"
 tests = [
   "tests/features/test_fill_gradient.py::test_axis_aligned_vectors_give_the_angle_and_the_end_stops",
   "tests/features/test_fill_gradient.py::test_the_gradient_looks_like_chromiums_on_a_square_and_on_a_wide_box_when_axis_aligned",
@@ -777,44 +863,69 @@ tests = [
   "tests/features/test_fill_gradient.py::test_a_gradient_on_other_shapes_and_given_by_css",
   "tests/features/test_fill_gradient.py::test_a_gradient_defined_after_its_use_and_inside_a_group_still_applies",
   "tests/features/test_fill_gradient.py::test_a_single_stop_gradient_paints_that_colour_everywhere",
-  "tests/features/test_fill_gradient.py::test_a_diagonal_gradient_on_a_wide_box_is_approximate",
+  "tests/features/test_fill_gradient.py::test_a_diagonal_gradient_on_a_wide_box_follows_the_box",
 ]
-note = "linearGradient x1, y1, x2, y2 in objectBoundingBox units with its stops. Existing test_robustness.py::test_linear_gradient_direction asserts the angle only (no stop colours or positions). Axis-aligned vectors are exact against Chromium pixels (<= 6/255). A diagonal vector on a non-square box is approximate (angle with scaled=0): bounded 20..100/255 in the test. Tests also cover stops, stop-opacity, CSS and defs order."
+note = "linearGradient x1, y1, x2, y2 with its stops, in objectBoundingBox units on any box. The lines of equal colour are mapped as SVG defines (perpendicular in the unit square, not on the page) and written as a:lin with scaled=0 plus stops resampled over the box, so diagonal vectors on non-square boxes are exact too: within 8/255 of Chromium in the tests (axis-aligned <= 6/255). Tests also cover stops, stop-opacity, CSS and defs order."
 
 [[feature]]
 id = "fill.gradient-userspace"
 group = "fill"
-status = "pending"
-tests = []
-note = "gradientUnits=userSpaceOnUse on linear and radial gradients. Pending: Vectors that span the box are right. D-candidate: a shorter vector is stretched over the whole shape (pad not honoured)."
+status = "supported"
+tests = [
+  "tests/features/test_gradient_geometry.py::test_a_gradient_turns_with_its_shape",
+  "tests/features/test_gradient_geometry.py::test_a_gradient_under_a_stretching_skewing_or_mirroring_transform",
+  "tests/features/test_gradient_geometry.py::test_a_user_space_gradient_on_a_line_varies_along_it",
+  "tests/features/test_gradient_geometry.py::test_a_gradient_without_stops_or_a_box_gradient_on_a_shape_without_area_paints_nothing",
+  "tests/features/test_stroke_dash_geometry.py::test_a_gradient_on_a_shape_drawn_through_use_is_planned_like_any_other",
+  "tests/features/test_stroke_dash_geometry.py::test_a_use_of_plain_shapes_or_of_a_symbol_with_a_viewport_stays_a_use",
+  "tests/features/test_stroke_dash_geometry.py::test_one_target_used_twice_keeps_both_places_and_the_unused_original_is_dropped",
+]
+note = "gradientUnits userSpaceOnUse and objectBoundingBox, under any transform of the shape and through <use>: the gradient is planned per shape in page space (gradient_plans) and written as a:lin with scaled=0 and stops resampled over the shape's box; within 8/255 of Chromium (model comparison) for linear gradients. Radial gradients: see fill.radial-gradient."
 
 [[feature]]
 id = "fill.radial-gradient"
 group = "fill"
-status = "pending"
-tests = []
-note = "radialGradient cx, cy, r, fx, fy (SVG 2 fr). Pending: D-candidate: cx/cy/r are written as an inset rectangle, so off-centre gradients start at the wrong place; r=0 not solid. Unverified in real PowerPoint."
+status = "approximate"
+tests = [
+  "tests/features/test_gradient_geometry.py::test_a_radial_gradient_round_the_middle_of_the_box_is_painted_as_in_chromium",
+  "tests/features/test_gradient_geometry.py::test_the_focal_point_is_the_focus_point_and_the_radius_is_in_the_stops",
+  "tests/features/test_gradient_geometry.py::test_a_radial_gradient_a_path_gradient_cannot_draw_is_counted_and_its_error_is_bounded",
+  "tests/features/test_gradient_geometry.py::test_a_radial_gradient_seen_from_outside_is_a_linear_gradient_along_the_ray_to_the_middle",
+]
+note = "radialGradient as a:path path=circle with a:fillToRect as the focus point. A DrawingML path gradient is the box's corner ellipse shrunk towards the focus point, so exact (<= 8/255 against Chromium, by the documented PowerPoint model) only for a gradient that is a circle in the box's unit square, centred on the box middle, focal point = centre (any r, fr, spreadMethod, any box aspect). Everything else is approximate and counted (gradients_approximate): focus kept at the focal point, radius of equal area; measured worst differences of 255: centre 45%/40% r 60% on a 2:1 box 37, highlight 35%/30% r 65% on a square 69, focal point at 0.57 r 40, user-space circle on a 2:1 box 72 and on 4:3 34, centre outside the box 53. A focal point outside the box becomes a linear gradient along the ray to the box middle. Checked against Chromium through the model and against LibreOffice for centred cases; LibreOffice draws off-centre path gradients differently from PowerPoint, PowerPoint itself was not available."
 
 [[feature]]
 id = "fill.gradient-stops"
 group = "fill"
-status = "pending"
-tests = []
-note = "stop offset (clamped, monotonic), stop-color, stop-opacity, incl. from CSS. Pending: Offsets, percentages, clamping and stop-opacity are right. D-candidates: unsorted offsets are sorted not raised; no stops gives a theme colour; stop-color currentColor is black."
+status = "supported"
+tests = [
+  "tests/features/test_gradient_geometry.py::test_stops_are_read_as_svg_defines_them",
+  "tests/features/test_gradient_geometry.py::test_stop_offsets_are_clamped_and_the_ends_are_padded",
+  "tests/features/test_gradient_geometry.py::test_stop_opacity_from_attribute_style_and_class",
+  "tests/features/test_gradient_geometry.py::test_the_opacity_of_the_shape_multiplies_every_planned_stop",
+  "tests/features/test_gradient_geometry.py::test_a_gradient_that_does_not_vary_over_the_shape_is_a_plain_colour",
+]
+note = "stops: offsets clamped and made monotonic, percentages, hard edges (two stops at one offset), stop-color / stop-opacity from attribute, style and class, shape opacity multiplied in; one stop or a gradient constant over the shape is a solid fill, none paints nothing."
 
 [[feature]]
 id = "fill.gradient-spread"
 group = "fill"
-status = "pending"
-tests = []
-note = "spreadMethod pad, reflect, repeat. Pending: D-candidate: reflect/repeat ignored; fine when the vector spans the box."
+status = "supported"
+tests = [
+  "tests/features/test_gradient_geometry.py::test_a_linear_gradient_is_painted_as_in_chromium",
+  "tests/features/test_gradient_geometry.py::test_what_the_stops_say_for_a_short_vector_and_for_repeat",
+]
+note = "spreadMethod pad / reflect / repeat: DrawingML has no spread, the stops are written out over the whole box (repeats and reflections become real stops; beyond the stop budget the gradient is flattened to its mean colour and counted, gradients_flattened). Within 8/255 of Chromium."
 
 [[feature]]
 id = "fill.gradient-transform"
 group = "fill"
-status = "pending"
-tests = []
-note = "gradientTransform. Pending: D-candidate: gradientTransform is ignored."
+status = "supported"
+tests = [
+  "tests/features/test_gradient_geometry.py::test_a_linear_gradient_is_painted_as_in_chromium",
+  "tests/features/test_gradient_geometry.py::test_a_gradient_under_a_stretching_skewing_or_mirroring_transform",
+]
+note = "gradientTransform (rotate, translate, scale, skew, matrix) on linear gradients in both unit systems: exact, the lines of equal colour are mapped as SVG defines and written as an angle plus resampled stops. On radial gradients a transform that leaves a centred circle is exact, others are approximate (fill.radial-gradient)."
 
 [[feature]]
 id = "fill.gradient-href"
@@ -827,6 +938,7 @@ tests = [
   "tests/features/test_fill_gradient.py::test_own_stops_beat_the_inherited_ones",
   "tests/features/test_fill_gradient.py::test_a_chain_of_two_references_resolves_to_the_last_stops",
   "tests/features/test_fill_gradient.py::test_a_reference_cycle_does_not_stop_the_conversion",
+  "tests/features/test_gradient_geometry.py::test_href_templates_give_geometry_only_to_the_same_kind_and_stops_to_any",
 ]
 note = "A gradient inheriting stops and attributes from another through href."
 
@@ -843,9 +955,13 @@ note = "pattern fill: patternUnits, patternContentUnits, patternTransform, viewB
 [[feature]]
 id = "fill.paint-fallback"
 group = "fill"
-status = "pending"
-tests = []
-note = "url(#id) with a fallback colour, and a reference to a missing paint server. Pending: D-candidate: url(#missing) #0f0 paints nothing; Chromium paints the fallback."
+status = "supported"
+tests = [
+  "tests/features/test_fill_paint.py::test_a_fallback_after_an_existing_server_is_not_used",
+  "tests/features/test_fill_paint.py::test_a_missing_server_without_a_usable_fallback_paints_nothing",
+  "tests/features/test_fill_paint.py::test_a_missing_server_with_a_fallback_paints_the_fallback",
+]
+note = "url(#missing) with a fallback colour paints the fallback; without one (or with none) nothing; a fallback after an existing server is ignored."
 
 [[feature]]
 id = "fill.icc-color"
@@ -868,9 +984,13 @@ note = "color-interpolation linearRGB on gradients. linearRGB is honoured by Chr
 [[feature]]
 id = "fill.context-paint"
 group = "fill"
-status = "pending"
-tests = []
-note = "SVG 2 context-fill / context-stroke (markers take the line's paint). Pending: context-fill and context-stroke as fills inside markers work. D-candidates: stroke=context-stroke inside a marker is black; context-fill outside a marker is black."
+status = "supported"
+tests = [
+  "tests/features/test_fill_paint.py::test_context_stroke_and_context_fill_in_a_marker_take_the_paint_of_the_line",
+  "tests/features/test_fill_paint.py::test_a_context_stroke_outline_of_a_marker_shape",
+  "tests/features/test_fill_paint.py::test_context_fill_outside_a_marker_is_none",
+]
+note = "context-fill / context-stroke inside markers take the paint of the marked shape (also as the outline of marker content); outside a marker they are none."
 
 [[feature]]
 id = "fill.mesh-gradient"
@@ -890,7 +1010,6 @@ group = "markers"
 status = "approximate"
 tests = [
   "tests/features/test_markers_native.py::test_marker_end_is_a_native_tail_end_of_the_marker_size_and_colour",
-  "tests/features/test_markers_native.py::test_a_marker_larger_than_the_largest_native_size_is_capped",
   "tests/features/test_markers_native.py::test_marker_end_tip_is_where_chromium_puts_it_up_to_the_ref_offset",
   "tests/features/test_markers_native.py::test_marker_end_on_paths_polylines_and_lines",
   "tests/features/test_markers_native.py::test_marker_reference_spellings",
@@ -898,6 +1017,13 @@ tests = [
   "tests/test_arrows.py::test_marker_end_is_a_native_arrow_at_the_end_of_the_line",
   "tests/test_arrows.py::test_a_small_shape_next_to_an_arrow_is_left_where_it_is",
   "tests/test_arrows.py::test_no_internal_tag_is_left_in_shape_descriptions",
+  "tests/features/test_markers_placement.py::test_a_missing_marker_draws_nothing",
+  "tests/features/test_markers_placement.py::test_a_marker_reference_with_a_trailing_keyword_draws_nothing",
+  "tests/features/test_markers_placement.py::test_marker_content_with_display_none_draws_nothing",
+  "tests/features/test_markers_placement.py::test_a_translucent_arrow_is_not_an_opaque_native_head",
+  "tests/features/test_markers_placement.py::test_an_oversized_marker_gives_exactly_one_arrow",
+  "tests/features/test_markers_native.py::test_a_marker_larger_than_the_largest_native_size_is_drawn_as_a_shape",
+  "tests/features/test_markers_native.py::test_a_marker_whose_tip_lies_far_beyond_the_line_end_is_drawn_where_svg_puts_it",
 ]
 note = "marker-end on line, path, polyline: a native tailEnd at the end of the line, of the marker's size and colour. Standard arrowheads become a native tailEnd of sm/med/lg size (error bound asserted); the tip sits on the line end while SVG puts it (tipX - refX) x scale beyond (1.2 px at 2 px width, 2.4 px at 4 px, pixel checked against Chromium)."
 
@@ -916,16 +1042,27 @@ note = "marker-start: a native headEnd at the start of the line. Native headEnd;
 [[feature]]
 id = "markers.marker-mid"
 group = "markers"
-status = "pending"
-tests = []
-note = "marker-mid on interior vertices. Pending: Shape placed at each interior vertex. D-candidates: it keeps the line outline; a mid arrow is turned a quarter turn. tests/defects/test_markers_pending.py."
+status = "supported"
+tests = [
+  "tests/features/test_markers_placement.py::test_a_mid_marker_on_a_line_without_interior_vertices_draws_nothing",
+  "tests/features/test_markers_placement.py::test_a_mid_marker_sits_on_every_interior_vertex",
+  "tests/features/test_markers_placement.py::test_a_mid_marker_has_no_outline_of_its_own",
+  "tests/features/test_markers_placement.py::test_a_mid_arrow_points_along_the_bisector_of_the_two_segments",
+  "tests/features/test_markers_drawn.py::test_mid_markers_of_a_polyline_are_shapes_after_the_line_in_drawing_order",
+  "tests/features/test_markers_drawn.py::test_the_angle_of_a_vertex_is_the_bisector",
+]
+note = "marker-mid: a native line has no mid ends, so each one is drawn as a group of ordinary shapes on its vertex, turned to the bisector as Chromium does, without the line's stroke (marker_instances)."
 
 [[feature]]
 id = "markers.shorthand"
 group = "markers"
-status = "pending"
-tests = []
-note = "The marker property sets marker-start, marker-mid and marker-end. Pending: marker as an attribute draws nothing, as Chromium. D-candidate: style='marker:url(#m)' is dropped."
+status = "supported"
+tests = [
+  "tests/features/test_markers_placement.py::test_the_marker_attribute_is_not_a_presentation_attribute_and_draws_nothing",
+  "tests/features/test_markers_placement.py::test_the_marker_shorthand_in_style_sets_start_mid_and_end",
+  "tests/features/test_markers_placement.py::test_the_marker_shorthand_in_a_style_sheet",
+]
+note = "the CSS marker shorthand (style attribute or style sheet) sets start, mid and end; the marker attribute is not a presentation attribute and draws nothing, as in Chromium."
 
 [[feature]]
 id = "markers.arrowhead-shapes"
@@ -952,29 +1089,49 @@ tests = [
   "tests/features/test_markers_native.py::test_a_marker_scaled_by_the_stroke_width_follows_a_thicker_line",
   "tests/features/test_markers_native.py::test_user_space_markers_are_sized_by_the_marker_not_the_line",
   "tests/test_arrows.py::test_arrowhead_of_another_colour_keeps_its_own_shape_without_the_line_stroke",
+  "tests/features/test_markers_drawn.py::test_a_circle_marker_on_every_vertex_of_a_polygon_stays_a_circle",
 ]
 note = "Markers a native line end cannot express (another colour, another drawing) stay as their own shape at the line's end. Outline vertices equal the exact marker transform (0.0 px)."
 
 [[feature]]
 id = "markers.orient"
 group = "markers"
-status = "pending"
-tests = []
-note = "orient auto, auto-start-reverse, fixed angles. Pending: auto and auto-start-reverse for end markers are right. D-candidates: fixed angles ignored; plain auto on marker-start becomes an outward native head."
+status = "supported"
+tests = [
+  "tests/features/test_markers_placement.py::test_auto_orientation_of_an_end_marker_follows_the_line_with_the_native_end",
+  "tests/features/test_markers_placement.py::test_a_fixed_angle_is_kept",
+  "tests/features/test_markers_placement.py::test_marker_start_with_plain_auto_points_along_the_line",
+  "tests/features/test_markers_placement.py::test_a_start_marker_of_another_colour_with_plain_auto_is_kept_pointing_into_the_line",
+  "tests/features/test_markers_drawn.py::test_a_start_marker_that_follows_the_line_points_into_it",
+  "tests/features/test_markers_drawn.py::test_the_drawn_markers_look_like_the_markers",
+]
+note = "orient auto / auto-start-reverse / angle / default 0. Native line ends follow the line, so only auto (end) and auto-start-reverse (start) may become native ends; fixed angles and start markers with plain auto are drawn as shapes at the SVG angle. 30 cases compared with Chromium pixel by pixel."
 
 [[feature]]
 id = "markers.sizing"
 group = "markers"
-status = "pending"
-tests = []
-note = "The marker element: markerUnits, markerWidth/markerHeight, refX/refY, viewBox, preserveAspectRatio. Pending: Default 3x3 clip and preserveAspectRatio=none of other-colour markers right. D-candidates: refX/refY ignored for native ends."
+status = "approximate"
+tests = [
+  "tests/features/test_markers_placement.py::test_without_a_viewbox_the_marker_is_clipped_to_the_default_3_by_3_units",
+  "tests/features/test_markers_placement.py::test_the_reference_point_places_the_marker",
+  "tests/features/test_markers_placement.py::test_preserve_aspect_ratio_none_stretches_a_marker_that_stays_a_shape",
+  "tests/features/test_markers_placement.py::test_the_same_marker_in_the_line_colour_becomes_a_native_end_of_the_nearest_sizes",
+  "tests/features/test_markers_drawn.py::test_what_keeps_an_arrow_from_becoming_a_native_end",
+  "tests/features/test_markers_drawn.py::test_a_thin_line_tolerates_three_pixels",
+  "tests/features/test_markers_drawn.py::test_a_marker_without_size_or_content_draws_nothing_and_leaves_the_line_plain",
+  "tests/features/test_markers_drawn.py::test_an_end_arrow_in_the_line_colour_on_an_open_line_stays_a_native_end",
+]
+note = "markerWidth/Height, markerUnits, viewBox, preserveAspectRatio, refX/refY. Drawn markers are exact. Approximate only for arrows kept as native line ends (editable arrowheads): a native end has three widths and three lengths, so the nearest size is taken; an arrow stays native only if its tip is within max(1 stroke width, 3 px) of the line end, it is centred on the line within max(0.25 stroke width, 1 px) and its size is within 0.75x of the smallest and 1.35x of the largest native size, otherwise it is drawn as a shape."
 
 [[feature]]
 id = "markers.on-curves"
 group = "markers"
-status = "pending"
-tests = []
-note = "Markers on curved path ends, polylines and polygons: direction from the end tangent. Pending: Open curves, lines, polylines right. D-candidate: closed paths and polygons get a misplaced marker and a native tail."
+status = "supported"
+tests = [
+  "tests/features/test_markers_placement.py::test_a_native_end_on_the_end_of_an_open_curve",
+  "tests/features/test_markers_placement.py::test_the_end_marker_of_a_closed_contour_is_at_its_start_along_the_bisector",
+]
+note = "markers on curves, arcs and closed contours: direction from the curve tangent; on a closed contour the end marker sits at the start along the bisector, drawn as a shape."
 
 [[feature]]
 id = "markers.inherited"
@@ -986,15 +1143,20 @@ tests = [
   "tests/features/test_markers_native.py::test_a_child_can_switch_an_inherited_marker_off_or_replace_it",
   "tests/features/test_markers_native.py::test_a_group_transform_scales_the_marker_with_the_line",
   "tests/test_arrows.py::test_marker_set_on_a_group_reaches_its_lines",
+  "tests/features/test_markers_placement.py::test_a_marker_on_a_line_drawn_through_use",
 ]
 note = "marker-* set on a group or through CSS reaches the lines."
 
 [[feature]]
 id = "markers.overflow"
 group = "markers"
-status = "pending"
-tests = []
-note = "overflow on a marker (clipping to the marker viewport). Pending: Default clipping exact; overflow=visible right for other-colour markers. D-candidate: ignored for markers in the line colour (replaced by a standard native end)."
+status = "supported"
+tests = [
+  "tests/features/test_markers_placement.py::test_the_default_overflow_clips_the_marker_to_its_viewbox",
+  "tests/features/test_markers_placement.py::test_overflow_visible_shows_the_whole_marker_of_another_colour",
+  "tests/features/test_markers_placement.py::test_overflow_visible_shows_the_whole_marker_in_the_line_colour",
+]
+note = "overflow hidden (default) clips marker content to the marker viewport geometrically (fills as polygons, strokes cut), overflow visible shows all of it; both drawn as shapes when the content leaves the reach of a native end."
 
 # ======== text: 文字 ========
 

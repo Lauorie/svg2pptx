@@ -15,6 +15,7 @@ from conftest import EMU, Converted, frame, shapes
 from features.paintkit import (
     assert_vertices,
     expected_vertices,
+    has_vertices,
     non_white,
     outline,
     outline_points,
@@ -70,13 +71,12 @@ def test_marker_end_is_a_native_tail_end_of_the_marker_size_and_colour(convert: 
     assert points_close(outline_points(shape), [(50, 50), (250, 50)]), "the line itself is not shortened or moved"
 
 
-def test_a_marker_larger_than_the_largest_native_size_is_capped(convert: Convert) -> None:
-    """A 21.6 px long head becomes the 'lg' head, 13.3 px at a 2 px line: native line ends stop at 5 line widths (of at least 2 pt)."""
+def test_a_marker_larger_than_the_largest_native_size_is_drawn_as_a_shape(convert: Convert) -> None:
+    """A 21.6 px long head against 13.3 px for the largest native one at a 2 px line: the triangle itself is written."""
     _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"'), defs=arrow(size=12))
-    (shape,) = shapes(root)
-    tail = outline(shape).tail
-    assert (tail["len"], tail["w"]) == ("lg", "lg")
-    assert ratio(9 * 1.2 * 2, "lg", 2) > 1.35, "the true head is 21.6 px against the 13.3 px native one"
+    stroke, head = shapes(root)
+    assert outline(stroke).tail is None and solid(head)[0] == (204, 0, 0) and outline(head).kind == "none"
+    assert has_vertices(head, [(250 + (x - 8) * 2.4, 50 + (y - 5) * 2.4) for x, y in ((0, 1), (9, 5), (0, 9))])
 
 
 @pytest.mark.parametrize("width", [2, 4])
@@ -172,10 +172,18 @@ def test_standard_arrowhead_shapes_become_the_native_type_with_a_bounded_size_er
 
 
 def test_a_marker_in_a_different_viewbox_scale_is_sized_by_that_scale(convert: Convert) -> None:
-    """viewBox 0 0 14 14 at markerWidth 5: 5/14 per unit; the 14-unit triangle is 5 line widths long."""
-    _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"', width=4), defs=marker('<path d="M0 0L14 7L0 14z" fill="#c00"/>', view="0 0 14 14", ref="9 7", size=5))
+    """viewBox 0 0 14 14 at markerWidth 5: 5/14 per unit; the 12-unit triangle is 4.3 line widths long, its tip 0.7 beyond the end."""
+    _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"', width=4), defs=marker('<path d="M0 1L12 7L0 13z" fill="#c00"/>', view="0 0 14 14", ref="10 7", size=5))
     tail = outline(shapes(root)[0]).tail
     assert tail == {"type": "triangle", "w": "lg", "len": "lg"}
+
+
+def test_a_marker_whose_tip_lies_far_beyond_the_line_end_is_drawn_where_svg_puts_it(convert: Convert) -> None:
+    """The same viewBox with refX 9 of a 14-unit triangle: the tip is 1.8 line widths past the end, where no native head reaches."""
+    _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"', width=4), defs=marker('<path d="M0 0L14 7L0 14z" fill="#c00"/>', view="0 0 14 14", ref="9 7", size=5))
+    stroke, head = shapes(root)
+    scale = 5 / 14 * 4
+    assert outline(stroke).tail is None and has_vertices(head, [(250 + (x - 9) * scale, 50 + (y - 7) * scale) for x, y in ((0, 0), (14, 7), (0, 14))])
 
 
 # --- markers.other-shapes --------------------------------------------------------------------------------
@@ -215,7 +223,13 @@ def test_a_bar_or_another_drawing_keeps_its_own_colour_and_geometry(convert: Con
     _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"'), defs=marker(content, ref="5 5"))
     stroke_line, head = shapes(root)
     assert outline(stroke_line).tail is None and solid(head)[0] == colour
-    assert_vertices(head, expected_vertices(points, (250, 50), 0.0, 1.2, ref=(5, 5)))
+    expected = expected_vertices(points, (250, 50), 0.0, 1.2, ref=(5, 5))
+    if head.find(".//{*}prstGeom") is not None:  # a rectangle stays a rectangle: its frame is the bar
+        x, y, w, h = (value / EMU for value in frame(head))
+        xs, ys = [px for px, _ in expected], [py for _, py in expected]
+        assert (x, y, x + w, y + h) == pytest.approx((min(xs), min(ys), max(xs), max(ys)), abs=0.05)
+    else:
+        assert_vertices(head, expected)
 
 
 def test_a_circle_marker_is_a_shape_whose_extent_is_the_circle(convert: Convert) -> None:

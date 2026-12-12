@@ -163,6 +163,8 @@ def inline_css(root: etree._Element) -> int:
         resolved: Dict[str, str] = {}
         for _, (name, value, _important) in ordered:
             mapped = as_attributes(name, value)  # shorthands and CSS-only text properties, in cascade order
+            if name == "marker":  # a CSS shorthand only: the attribute of that name means nothing
+                mapped = dict.fromkeys(("marker-start", "marker-mid", "marker-end"), value.strip())
             if mapped is None:
                 resolved[name] = value
                 continue

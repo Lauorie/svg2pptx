@@ -20,6 +20,7 @@ from pptx.shapes.base import BaseShape
 
 from .bitmap_swap import Swaps, digest
 from .emu_limits import clamp_numbers
+from .gradient_plans import PaintPlan
 from .results import ErrorCode, Failure
 from .slide_fixes import ConverterQuirks, SlideFixes, fix_slide
 from .text_marks import Plan
@@ -68,7 +69,8 @@ def read_slide(pptx_path: Path) -> bytes:
         return package.read(f"{SLIDE_PREFIX}1.xml")
 
 
-def repair_package(pptx_path: Path, quirks: ConverterQuirks, text_plans: Sequence[Plan] = (), swaps: Swaps = NO_SWAPS) -> Repairs:
+def repair_package(pptx_path: Path, quirks: ConverterQuirks, text_plans: Sequence[Plan] = (), swaps: Swaps = NO_SWAPS,
+                   paint_plans: Sequence[PaintPlan] = ()) -> Repairs:
     """Rewrite a package in place, fixing what is wrong with it.
 
     Args:
@@ -76,6 +78,7 @@ def repair_package(pptx_path: Path, quirks: ConverterQuirks, text_plans: Sequenc
         quirks: Converter defects to correct (found once per run by a probe conversion).
         text_plans: The plan table of the text marks in the slides (``PrepareStats.text_plans``).
         swaps: The bitmaps svg2ooxml was given stand-ins for (``PrepareStats.swaps``); they replace the stand-ins.
+        paint_plans: The fills computed for the tagged shapes (``PrepareStats.paint_plans``).
 
     Raises:
         zipfile.BadZipFile: When the file is not a zip package.
@@ -89,7 +92,7 @@ def repair_package(pptx_path: Path, quirks: ConverterQuirks, text_plans: Sequenc
         for name in names:
             data = source.read(name)
             if name.startswith(SLIDE_PREFIX) and name.endswith(".xml"):
-                data, fixes = fix_slide(data, quirks, text_plans)
+                data, fixes = fix_slide(data, quirks, text_plans, paint_plans)
                 for field in fields(SlideFixes):
                     totals[field.name] += getattr(fixes, field.name)
             if name == PRESENTATION or (name.startswith(SLIDE_PREFIX) and name.endswith(".xml")):

@@ -1,8 +1,8 @@
-"""Stroke rows still pending: what works today (plain tests) and what does not (strict xfail, "D-candidate").
+"""Stroke rows read from the slide: paint, width, dashes, offset, caps, joins, miter limit, pathLength.
 
 Rows: stroke.paint, stroke.width, stroke.dasharray, stroke.dashoffset, stroke.linecap, stroke.linejoin, stroke.miterlimit, stroke.path-length.
-One defect (D-S1) touches several of them: a stroke inherited from a group is lost or its style ignored as soon as the element sets
-its own stroke-width, stroke-linecap, stroke-linejoin or stroke-dasharray (also in the unmodified svg2ooxml 0.8.2).
+The last block states the cascade: a stroke that comes from a group reaches an element that sets its own stroke-width, stroke-linecap,
+stroke-linejoin or stroke-dasharray (lost in the unmodified svg2ooxml 0.8.2; resolved by ``paint_cascade``).
 """
 from __future__ import annotations
 
@@ -49,27 +49,23 @@ def test_stroke_is_inherited_from_a_group_and_a_child_can_replace_or_remove_it(c
     assert [(outline(s).kind, outline(s).colour) for s in shapes(root)] == [("solid", (255, 0, 0)), ("solid", (0, 0, 255)), ("none", None)]
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: stroke=\"currentColor\" together with an explicit stroke-width drops the stroke altogether (works without a width)")
 @pytest.mark.parametrize("attributes", ['stroke="currentColor" color="#0a0" stroke-width="4"', 'stroke="currentColor" stroke-width="2"'])
 def test_current_color_stroke_with_a_width(convert: Convert, attributes: str) -> None:
     line = stroked(convert, attributes)
     assert line.kind == "solid" and line.colour in ((0, 170, 0), (0, 0, 0))
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: stroke=\"transparent\" without a stroke-width is painted opaque black (with a width the stroke is dropped, by the currentColor defect below)")
 def test_a_transparent_stroke_paints_nothing(convert: Convert) -> None:
     _, root = convert(f'<path {PATH} stroke="transparent"/>')
     line = outline(shapes(root)[0])
     assert line.kind == "none" or line.alpha == 0.0
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: the alpha of rgba()/#rrggbbaa/hsla() strokes is dropped (stroke painted opaque)")
 @pytest.mark.parametrize("value", ["rgba(0,0,255,0.5)", "#0000ff80", "hsla(240,100%,50%,0.5)"])
 def test_the_alpha_of_a_stroke_colour(convert: Convert, value: str) -> None:
     assert stroked(convert, f'stroke="{value}"').alpha == pytest.approx(0.5, abs=0.01)
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: the fallback colour of a missing stroke paint server is ignored; Chromium strokes with it")
 def test_a_missing_stroke_server_with_a_fallback(convert: Convert) -> None:
     assert stroked(convert, 'stroke="url(#missing) #0f0"').colour == (0, 255, 0)
 
@@ -95,13 +91,11 @@ def test_a_non_uniform_scale_gives_one_width_the_geometric_mean_of_the_scales(co
     assert outline(shapes(root)[0]).width == pytest.approx(2 * math.sqrt(3), abs=0.01)
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: stroke-width 0 becomes a 1 EMU outline (a hairline in PowerPoint); SVG draws no stroke")
 def test_a_zero_width_stroke_is_no_stroke(convert: Convert) -> None:
     _, root = convert(f'<path {PATH} stroke="#000" stroke-width="0"/>')
     assert outline(shapes(root)[0]).kind == "none"
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: stroke-width in % is read as a plain number of pixels (5% gives 5 px); the reference is the normalised viewport diagonal")
 def test_a_percentage_width_refers_to_the_viewport_diagonal(convert: Convert) -> None:
     _, root = convert(f'<path {PATH} stroke="#000" stroke-width="5%"/>')
     assert outline(shapes(root)[0]).width == pytest.approx(0.05 * DIAGONAL, abs=0.05)
@@ -127,11 +121,24 @@ def test_dashes_follow_the_style_attribute_and_do_not_depend_on_the_width(conver
         assert dash_disagreement(line.dashes, [10, 5], 0) == [], width
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: zero entries are dropped from the list (4 0 -> 4 4, 0 4 -> 4 4); SVG draws a solid line for 4 0 and nothing for 0 4 with butt caps")
-@pytest.mark.parametrize("array", ["4 0", "0 4", "4 0 2 3"])
-def test_zero_length_dashes_and_gaps(convert: Convert, array: str) -> None:
-    line = stroked(convert, f'stroke-dasharray="{array}"')
-    assert dash_disagreement(line.dashes, [float(v) for v in array.split()], 0) == []
+@pytest.mark.parametrize("array, offset", [("4 0", 0), ("4 0 2 3", 0), ("0 3 5 2", 0), ("5 2 3 0", 1), ("1 2 0 3", 0), ("0 3 5 2", 4)])
+def test_zero_length_dashes_and_gaps(convert: Convert, array: str, offset: float) -> None:
+    """A zero gap joins two dashes, a zero dash (butt caps) two gaps; the list is cyclic, so the start may move (kept by the offset)."""
+    line = stroked(convert, f'stroke-dasharray="{array}" stroke-dashoffset="{offset}"')
+    assert dash_disagreement(line.dashes, [float(v) for v in array.split()], offset) == []
+
+
+@pytest.mark.parametrize("attributes", ['stroke-dasharray="0 4"', 'stroke-dasharray="0 4 0 2"', 'style="stroke-dasharray:0,4"'])
+def test_dashes_of_zero_length_with_butt_caps_draw_no_stroke_at_all(convert: Convert, attributes: str) -> None:
+    """Chromium paints nothing; svg2ooxml drew 4 4."""
+    assert stroked(convert, attributes).kind == "none"
+
+
+@pytest.mark.parametrize("cap", ["round", "square"])
+def test_dashes_of_zero_length_with_round_or_square_caps_are_dots(convert: Convert, cap: str) -> None:
+    """Each cap is drawn on its own: a dash of (next to) no length every 6 px."""
+    line = stroked(convert, f'stroke-dasharray="0 6" stroke-linecap="{cap}"')
+    assert line.kind == "solid" and len(line.dashes) == 1 and line.dashes[0][0] <= 0.01 and line.dashes[0][1] == pytest.approx(6.0, abs=0.01)
 
 
 @pytest.mark.parametrize("array", ["-1 2", "4 -2"])
@@ -140,13 +147,11 @@ def test_a_negative_dash_makes_the_list_invalid(convert: Convert, array: str) ->
     assert stroked(convert, f'stroke-dasharray="{array}"').dashes == ()
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: a percentage dash is read as a plain number (10% -> 10 px); the reference is the normalised viewport diagonal (35.4 px)")
 def test_percentage_dashes(convert: Convert) -> None:
     line = stroked(convert, 'stroke-dasharray="10%"')
     assert dash_disagreement(line.dashes, [0.1 * DIAGONAL], 0) == []
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: dash lengths are not scaled by a transform (scale(2) draws 6 3 as 6 px / 3 px of a 4 px line instead of 12 / 6)")
 def test_dashes_scale_with_the_transform(convert: Convert) -> None:
     _, root = convert(f'<g transform="scale(2)"><path {PATH} stroke="#000" stroke-width="2" stroke-dasharray="6 3"/></g>')
     line = outline(shapes(root)[0])
@@ -215,7 +220,6 @@ def test_round_and_bevel_joins_carry_no_limit(convert: Convert, attributes: str)
     assert stroked(convert, attributes).miter_limit is None
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: a:miter lim is written as limit x 1000 (miterlimit 4 -> 4000, i.e. 4%); ST_PositivePercentage wants limit x 100000 (400000 = 400%, PowerPoint's own default is 800000)")
 @pytest.mark.parametrize("attributes, limit", [("", 4), ('stroke-miterlimit="2"', 2), ('stroke-miterlimit="10"', 10), ('stroke-miterlimit="1.5"', 1.5),
                                                ('style="stroke-miterlimit:6"', 6), ('stroke-miterlimit="0.5"', 4)], ids=["default", "2", "10", "1.5", "style 6", "invalid"])
 def test_the_miter_limit_is_written_in_thousandths_of_a_percent(convert: Convert, attributes: str, limit: float) -> None:
@@ -225,7 +229,6 @@ def test_the_miter_limit_is_written_in_thousandths_of_a_percent(convert: Convert
 
 # --- stroke.path-length ------------------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="D-candidate: pathLength is ignored; the dashes stay in user units (10 5) instead of being scaled by length/pathLength (here 2.5)")
 @pytest.mark.parametrize("attributes, array, offset", [('pathLength="100" stroke-dasharray="10 5"', [25, 12.5], 0),
                                                        ('pathLength="100" stroke-dasharray="10 5" stroke-dashoffset="4"', [25, 12.5], 10),
                                                        ('pathLength="500" stroke-dasharray="10 5"', [5, 2.5], 0)])
@@ -236,7 +239,6 @@ def test_path_length_scales_the_dashes(convert: Convert, attributes: str, array,
 
 # --- D-S1: stroke properties of an element whose stroke comes from a group ----------------------------------
 
-@pytest.mark.xfail(strict=True, reason="D-candidate D-S1: <g stroke=#000><path stroke-width=3/> draws no stroke at all (also in raw svc2ooxml); the same with the width given by CSS")
 @pytest.mark.parametrize("group, child", [
     ('stroke="#000"', 'stroke-width="3"'), ('stroke="#000" stroke-width="3"', 'stroke-width="6"'), ('stroke="#000"', 'style="stroke-width:3"'),
     ('stroke="#000"', 'stroke-width="3" stroke-linecap="round"'),
@@ -247,7 +249,6 @@ def test_a_child_width_with_the_stroke_inherited(convert: Convert, group: str, c
     assert line.kind == "solid" and line.width in (3.0, 6.0)
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate D-S1: with the stroke inherited from a group, a child's own stroke-linecap / linejoin / dasharray / dashoffset are ignored (the group's, or none, apply)")
 @pytest.mark.parametrize("group, child, check", [
     ('stroke="#000" stroke-linecap="square"', 'stroke-linecap="round"', lambda line: line.cap == "rnd"),
     ('stroke="#000"', 'stroke-linecap="round"', lambda line: line.cap == "rnd"),
@@ -262,7 +263,6 @@ def test_a_child_stroke_style_with_the_stroke_inherited(convert: Convert, group:
     assert check(outline(shapes(root)[0]))
 
 
-@pytest.mark.xfail(strict=True, reason="D-candidate D-S1: an element that sets its own stroke colour loses the stroke-width of its group (3 px becomes the default 1 px)")
 def test_the_group_width_reaches_a_child_with_its_own_stroke_colour(convert: Convert) -> None:
     _, root = convert('<g stroke="#000" stroke-width="3" fill="none"><path d="M10 10 L100 10" stroke="#f00"/></g>')
     assert outline(shapes(root)[0]).width == 3.0

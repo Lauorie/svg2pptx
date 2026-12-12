@@ -1,10 +1,8 @@
-"""Write inherited arrowhead markers onto the shapes that use them.
+"""Tag the lines that carry arrowhead markers, so the slide fixes can find the shapes drawn for them.
 
-``marker-start``, ``marker-mid`` and ``marker-end`` are inherited properties, and
-the SVGs produced upstream often set them once on a group
-(``<g stroke=... marker-end="url(#arrow)">``). svg2ooxml only honours a marker
-set on the shape itself, so the arrowheads of such groups vanish. Here every
-line-like shape gets the marker it would inherit as an attribute of its own.
+``marker-start``, ``marker-mid`` and ``marker-end`` are inherited properties; ``paint_cascade`` writes the
+inherited value onto every line-like shape. Here each such shape gets a ``<title>`` of its own, which svg2ooxml
+carries over to the line and to the marker outlines it draws for it.
 """
 from __future__ import annotations
 
@@ -27,26 +25,6 @@ def _own_value(node: etree._Element, name: str) -> Optional[str]:
     if match:
         return match.group(1).strip()
     return node.get(name)
-
-
-def inherit_markers(root: etree._Element) -> int:
-    """Copy inherited marker properties onto line-like shapes. Returns attributes written."""
-    hidden = {tag(name) for name in DEFINITIONS}
-    written = 0
-    for shape in root.iter(*(tag(name) for name in LINE_SHAPES)):
-        if any(ancestor.tag in hidden for ancestor in shape.iterancestors()):
-            continue
-        for name in MARKER_PROPERTIES:
-            if _own_value(shape, name) is not None:
-                continue
-            for ancestor in shape.iterancestors():
-                value = _own_value(ancestor, name)
-                if value is not None:
-                    if value != "none":
-                        shape.set(name, value)
-                        written += 1
-                    break
-    return written
 
 
 def tag_marked_lines(root: etree._Element) -> int:
