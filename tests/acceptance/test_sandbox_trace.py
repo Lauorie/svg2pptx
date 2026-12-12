@@ -8,7 +8,7 @@ from typing import List
 
 import pytest
 
-from acceptance.sandbox_trace import TraceReport, parse_trace, trace_conversion
+from acceptance.sandbox_trace import TraceReport, _read_roots, parse_trace, trace_conversion
 
 pytestmark = pytest.mark.skipif(shutil.which("strace") is None, reason="strace is not installed")
 
@@ -75,6 +75,22 @@ def test_leftover_temporary_files_and_extra_outputs_are_caught(tmp_path: Path) -
 
 def test_a_child_that_dies_is_reported_by_its_exit_status(tmp_path: Path) -> None:
     assert fake(tmp_path, "os.kill(os.getpid(), 11)").exit != 0
+
+
+def test_the_read_allowance_follows_the_running_interpreter_wherever_it_lives(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An environment behind a symlink (a git worktree sharing one ``.venv``) and an editable install elsewhere are the interpreter's own files."""
+    real, editable = tmp_path / "real-env", tmp_path / "other-checkout" / "src"
+    real.mkdir()
+    editable.mkdir(parents=True)
+    (tmp_path / "linked-env").symlink_to(real)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "linked-env"))
+    monkeypatch.setattr(sys, "path", [*sys.path, str(editable)])
+    roots = _read_roots(tmp_path / "in.svg", "/home/nobody")
+    assert {str(tmp_path / "linked-env"), str(real), str(editable)} <= set(roots)
+    lines = [f'7 openat(AT_FDCWD</work/cwd>, "{real}/lib/site-packages/pkg/asset.xml", O_RDONLY) = 3',
+             f'7 openat(AT_FDCWD</work/cwd>, "{editable}", O_RDONLY|O_DIRECTORY) = 3',
+             f'7 openat(AT_FDCWD</work/cwd>, "{tmp_path}/other-checkout/secret.txt", O_RDONLY) = 3']
+    assert parse_trace(lines, Path("/work/cwd"), [], roots)[1] == [f"{tmp_path}/other-checkout/secret.txt"]
 
 
 def test_parser_reads_descriptor_relative_and_quoted_paths() -> None:

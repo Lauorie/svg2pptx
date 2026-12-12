@@ -72,8 +72,10 @@ def _read_roots(svg: Path, home: str) -> List[str]:
     hops = [executable]
     while hops[-1].is_symlink() and len(hops) < 8:   # venv python → versioned alias → real interpreter
         hops.append((hops[-1].parent / os.readlink(hops[-1])))
-    interpreter = {sys.prefix, sys.base_prefix, sys.exec_prefix, paths["stdlib"], paths["purelib"], paths["platlib"],
-                   *(os.path.normpath(str(hop.parent.parent)) for hop in hops), str(executable.resolve().parent.parent)}
+    named = {sys.prefix, sys.base_prefix, sys.exec_prefix, paths["stdlib"], paths["purelib"], paths["platlib"],
+             *(os.path.normpath(str(hop.parent.parent)) for hop in hops), str(executable.resolve().parent.parent),
+             *(os.path.abspath(entry) for entry in sys.path if entry)}   # what a ``.pth`` file adds (an editable install) is searched at every import
+    interpreter = named | {os.path.realpath(path) for path in named}     # an environment reached through a symlink is read under its real path too
     fonts = [f"{home}/.fonts", f"{home}/.local/share/fonts", f"{home}/.cache/fontconfig", f"{home}/.config/fontconfig",
              f"{home}/.fonts.conf", f"{home}/.fonts.conf.d"]
     return [str(svg), str(ROOT / "src"), str(ROOT / "acceptance"), *sorted(interpreter), *SYSTEM_READS, *fonts]
