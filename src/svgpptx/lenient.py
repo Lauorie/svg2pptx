@@ -111,7 +111,7 @@ def parse_svg(svg_text: str) -> Tuple[etree._Element, bool]:
         return _require_svg(etree.fromstring(data, strict)), False
     except etree.XMLSyntaxError as error:
         if "Excessive depth" in str(error):  # libxml2's limit of 2048 nested elements
-            raise NestingTooDeepError("the SVG nests more than 2000 elements deep") from error
+            raise NestingTooDeepError("the SVG nests more than 2,047 elements deep, over the limit of 2,000 (max_parse_depth)") from error
         logger.warning("SVG is not well-formed XML (%s); parsing leniently", error)
     repaired = _numeric_entities(svg_text)
     try:

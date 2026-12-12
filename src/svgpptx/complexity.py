@@ -24,6 +24,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 from lxml import etree
 
 from .cost import CAP, DRAWN, NOT_RENDERED, URL, Edge, Edges, children, contents, href_target, index_ids, local, total, url_target
+from .cost_inheritance import inherited_values
 from .geometry import tag
 from .limits import DEFAULT_LIMITS, Limits
 
@@ -40,7 +41,7 @@ REFERENCED_CONTENT = frozenset("clipPath mask pattern marker symbol".split())
 OUTLINES = frozenset(tag(name) for name in ("path", "polyline", "polygon"))
 SHORT = 64  # a path this short is not worth counting exactly
 BLUR_UNIT = 5.0  # a blur costs 1 + stdDeviation / BLUR_UNIT: measured 2 ms for a small one, 90-120 ms at a deviation of 500
-CURVE_WEIGHT = 5  # a pair of curve or arc coordinates costs svg2ooxml five times what one of a line does (0.27 ms a curve)
+CURVE_WEIGHT = (5, 2)  # a pair of curve or arc coordinates costs svg2ooxml 2.5 times what one of a line does (52 us against 22 us, measured)
 SEGMENT = re.compile(r"([A-Za-z])([^A-DF-Za-df-z]*)")
 PRIMITIVE_COST = {"feConvolveMatrix": 8, "feTurbulence": 8, "feMorphology": 4, "feDisplacementMap": 4, "feImage": 4,
                   "feDiffuseLighting": 4, "feSpecularLighting": 4}
@@ -70,8 +71,9 @@ class References:
     paint_servers: int = 0     # gradients and patterns defined
     most_stops: int = 0        # of one gradient, inherited ones included
     stop_work: int = 0         # stops of every gradient, plus those behind every fill and stroke
-    reference_work: int = 0    # shapes inside the clip paths, masks, patterns and markers behind every shape
+    reference_work: int = 0    # shapes inside the clip paths, masks and patterns behind every shape
     filter_work: int = 0       # filter primitives behind every filtered element
+    drawn_with_markers: int = 0  # shapes drawn, those of the markers on every vertex included
 
 
 def path_points(node: etree._Element) -> int:
@@ -94,7 +96,7 @@ def path_cost(node: etree._Element) -> int:
     cost = 0
     for match in SEGMENT.finditer(data):
         pairs = max(1, sum(1 for _ in NUMBER.finditer(match.group(2))) // 2)
-        cost += pairs * CURVE_WEIGHT if match.group(1) in "CcSsQqTtAa" else pairs
+        cost += pairs * CURVE_WEIGHT[0] // CURVE_WEIGHT[1] if match.group(1) in "CcSsQqTtAa" else pairs
     return cost
 
 
@@ -156,26 +158,28 @@ def measure_structure(root: etree._Element) -> Structure:
 def check_structure(root: etree._Element, limits: Limits = DEFAULT_LIMITS) -> Structure:
     """Raise ``TooComplexError`` for a document over the structural bounds of ``limits``; return what was counted."""
     found = measure_structure(root)
-    _refuse(found.elements, limits.max_elements, "has {n} elements; more than {limit} cannot be converted")
-    _refuse(found.drawn, limits.max_drawn, "draws more than {limit} shapes (counting what <use> repeats); that cannot be converted")
-    _refuse(found.path_cost, limits.max_path_cost, "draws paths of too many points (more than {limit}, a curve counting for fifteen, <use> repeating)")
-    _refuse(found.longest_text, limits.max_text_runs_per_text, "has a text of more than {limit} tspans or listed positions")
-    _refuse(found.text_runs, limits.max_text_runs, "has more than {limit} tspans or listed positions in its texts")
-    _refuse(found.characters, limits.max_text_characters, "has more than {limit} characters of text")
-    _refuse(found.style_work, limits.max_style_work, "has too many style rules for its number of elements")
+    _refuse(found.elements, limits.max_elements, "max_elements", "has {n} elements")
+    _refuse(found.drawn, limits.max_drawn, "max_drawn", "draws {n} shapes, texts and pictures (counting what <use> repeats)")
+    _refuse(found.path_cost, limits.max_path_cost, "max_path_cost", "draws paths of {n} points (a point of a curve or arc counting for 2.5, <use> repeating)")
+    _refuse(found.longest_text, limits.max_text_runs_per_text, "max_text_runs_per_text", "has a text of {n} tspans and listed positions")
+    _refuse(found.text_runs, limits.max_text_runs, "max_text_runs", "has {n} tspans and listed positions in its texts")
+    _refuse(found.characters, limits.max_text_characters, "max_text_characters", "has {n} characters of text")
+    _refuse(found.style_work, limits.max_style_work, "max_style_work", "has style rules times elements of {n}")
     return found
 
 
 def check_drawn(root: etree._Element, limits: Limits = DEFAULT_LIMITS) -> int:
     """Refuse a prepared document that draws more than ``limits.max_drawn`` shapes (texts are split into several by then)."""
     drawn = total(root, _structure_own, _structure_edges(index_ids(root)), 3)[0]
-    _refuse(drawn, limits.max_drawn, "draws more than {limit} shapes and pieces of text; that cannot be converted")
+    _refuse(drawn, limits.max_drawn, "max_drawn", "draws {n} shapes and pieces of text once its texts are split into lines and runs")
     return drawn
 
 
-def _refuse(count: int, limit: int, message: str) -> None:
+def _refuse(count: int, limit: int, name: str, what: str) -> None:
+    """Raise the refusal for a count over its limit: what was counted, how much, the limit and the name of its setting."""
     if count > limit:
-        raise TooComplexError("the SVG " + message.format(n=count if count < CAP else "countless", limit=limit))
+        measured = f"{count:,}" if count < CAP else f"over {CAP:,}"
+        raise TooComplexError(f"the SVG {what.format(n=measured)}, over the limit of {limit:,} ({name})")
 
 
 def _stops(root: etree._Element, ids: Dict[str, etree._Element]) -> Dict[etree._Element, int]:
@@ -229,34 +233,8 @@ class _Graph:
     def __init__(self, root: etree._Element) -> None:
         self.ids = index_ids(root)
         self.stops = _stops(root, self.ids)
-        self._inherited = self._inheritance(root)
+        self._inherited = inherited_values(root, INHERITED, self.ids, self._weight)
         self._filters: Dict[etree._Element, int] = {}
-
-    def _inheritance(self, root: etree._Element) -> Dict[etree._Element, Tuple[Optional[str], ...]]:
-        """For every drawn shape the paint and marker properties in force (its own or the nearest ancestor's).
-
-        A shape that is drawn through ``<use>`` also inherits from where it is used; when it sets nothing itself it
-        is given, for each property, the costliest value found on any ``<use>`` (an upper bound).
-        """
-        found: Dict[etree._Element, Tuple[Optional[str], ...]] = {}
-        at_use: List[Tuple[Optional[str], ...]] = []
-        stack: List[Tuple[etree._Element, Tuple[Optional[str], ...]]] = [(root, (None,) * len(INHERITED))]
-        while stack:
-            node, inherited = stack.pop()
-            values = tuple(node.get(name, inherited[i]) for i, name in enumerate(INHERITED))
-            name = local(node)
-            if name in DRAWN:
-                found[node] = values
-                continue
-            if name == "use":
-                at_use.append(values)
-            stack.extend((child, values) for child in node if isinstance(child.tag, str))
-        worst: List[Optional[str]] = []
-        for i in range(len(INHERITED)):
-            options = {values[i] for values in at_use if values[i]}
-            worst.append(max(options, key=lambda value: self._weight(value), default=None))
-        return {node: tuple(value if value is not None else worst[i] for i, value in enumerate(values))
-                for node, values in found.items()}
 
     def _weight(self, value: Optional[str]) -> int:
         target = url_target(value, self.ids)
@@ -300,7 +278,7 @@ class _Graph:
             for value, times in zip(values[len(PAINTS):], (1, vertices, 1)):
                 target = url_target(value, self.ids)
                 if target is not None and local(target) == "marker" and name in ("path", "line", "polyline", "polygon"):
-                    found.append((target, (0, times, times, times)))
+                    found.append((target, (times, times, times, times)))  # every marker is shapes of its own on the slide
             return found
         if name == "use":
             target = href_target(node, self.ids)
@@ -341,16 +319,18 @@ def measure_references(root: etree._Element) -> References:
         filters = min(CAP, filters + drawn * (filtered + graph.filter_cost(target)))
         stop_work = min(CAP, stop_work + drawn * (stops + graph.stops.get(target, 0)))
     servers = sum(1 for _ in root.iter(tag("linearGradient"), tag("radialGradient"), tag("pattern")))
-    return References(servers, max(graph.stops.values(), default=0), stop_work, max(0, work - drawn), filters)
+    return References(paint_servers=servers, most_stops=max(graph.stops.values(), default=0), stop_work=stop_work,
+                      reference_work=max(0, work - drawn), filter_work=filters, drawn_with_markers=drawn)
 
 
 def check_references(root: etree._Element, limits: Limits = DEFAULT_LIMITS) -> References:
     """Raise ``TooComplexError`` for a document whose references ask for too much; return what was counted."""
     found = measure_references(root)
-    _refuse(found.paint_servers, limits.max_paint_servers, "defines more than {limit} gradients and patterns")
-    _refuse(found.most_stops, limits.max_stops, "has a gradient of more than {limit} stops")
-    _refuse(found.stop_work, limits.max_stop_work, "has gradients of more than {limit} stops in all (counting every shape that uses one)")
-    _refuse(found.reference_work, limits.max_reference_work,
-            "repeats the content of its clip paths, masks, patterns and markers more than {limit} times in all")
-    _refuse(found.filter_work, limits.max_filter_work, "applies more filter effects than can be converted")
+    _refuse(found.paint_servers, limits.max_paint_servers, "max_paint_servers", "defines {n} gradients and patterns")
+    _refuse(found.most_stops, limits.max_stops, "max_stops", "has a gradient of {n} stops")
+    _refuse(found.stop_work, limits.max_stop_work, "max_stop_work", "has gradients of {n} stops in all (counting every shape that uses one)")
+    _refuse(found.drawn_with_markers, limits.max_drawn, "max_drawn", "draws {n} shapes, texts and pictures (counting what <use> repeats and the markers on every vertex)")
+    _refuse(found.reference_work, limits.max_reference_work, "max_reference_work",
+            "draws the shapes inside its clip paths, masks and patterns {n} times in all (once for every shape that refers to them)")
+    _refuse(found.filter_work, limits.max_filter_work, "max_filter_work", "applies filter effects of a weight of {n}")
     return found
