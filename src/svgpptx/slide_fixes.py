@@ -27,7 +27,7 @@ from lxml import etree
 
 from .gradient_plans import PaintPlan
 from .markers import MARKER_TAG
-from .paint_fixes import PROBE_MITER_LIMIT, apply_paint_plans, scale_miter_limits, tagged_shapes
+from .paint_fixes import PROBE_MITER_LIMIT, TAG_PREFIX, apply_paint_plans, scale_miter_limits, strip_internal_tags, tagged_shapes
 from .text_fixes import apply_text_rotations, strip_text_space_attributes
 from .text_marks import Plan
 from .text_runs import apply_text_marks
@@ -321,10 +321,11 @@ def fix_slide(slide_xml: bytes, quirks: ConverterQuirks, text_plans: Sequence[Pl
     marks = apply_text_marks(root, text_plans)  # first: the frames are scaled back before a rotation turns them about their anchor
     rotated = apply_text_rotations(root)
     spaces = strip_text_space_attributes(root)  # unconditional: not a probe-detected quirk
+    strip_internal_tags(root)  # last, and never skipped: whatever tag no fix above consumed
     fixes = SlideFixes(lines, removed, kept, gradients, rotated, marks.script_runs, spaces, marks.runs_decoded, marks.runs_planned,
                        marks.east_asian_runs, planned, miters)
-    if fixes == SlideFixes():
-        return slide_xml, fixes
+    if fixes == SlideFixes() and TAG_PREFIX not in slide_xml:
+        return slide_xml, fixes  # nothing was changed, and there was no tag to take out
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True), fixes
 
 

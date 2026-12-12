@@ -2665,9 +2665,17 @@ note = "visibility hidden / collapse; a visible child of a hidden group is drawn
 [[feature]]
 id = "nonrendered.metadata"
 group = "nonrendered"
-status = "pending"
-tests = []
-note = "title, desc, metadata are not drawn."
+status = "supported"
+tests = [
+  "tests/features/test_internal_tags.py::test_no_internal_tag_is_left_in_the_package",
+  "tests/features/test_internal_tags.py::test_no_internal_tag_in_any_development_file",
+  "tests/features/test_internal_tags.py::test_no_internal_tag_and_no_internal_error_in_mutated_corpus_files",
+  "tests/features/test_internal_tags.py::test_hostile_paint_values_end_no_conversion_and_leave_no_tag",
+  "tests/features/test_nonrendered_metadata.py::test_title_desc_and_metadata_draw_nothing",
+  "tests/features/test_nonrendered_metadata.py::test_inside_a_text_their_characters_are_not_text",
+  "tests/features/test_nonrendered_metadata.py::test_the_title_and_description_of_a_shape_are_its_alt_text",
+]
+note = "title, desc and metadata draw nothing wherever they stand (document, group, shape, defs, inside a text: no shape, no characters; asserted on the one remaining shape's frame and colour and on the text's characters). svg2ooxml carries a shape's title (and 'title \u2014 desc') into the description (alt text) of the shape it writes. The converter's own tags travel the same way (s2p-mk / s2p-pt / s2p-rot in a title): none is left in any part of any package - hand-written cases, the 50 development files, 150 corpus mutations of the fuzzer and 400 documents with hostile paint values are scanned (review P5: a tag stayed in the alt text when no other fix touched the slide, and on metafile pictures; a text nested in a text even showed it as characters). The title of a line with markers is replaced by the tag and so is not kept as alt text."
 
 [[feature]]
 id = "nonrendered.animation"

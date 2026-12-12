@@ -1,6 +1,7 @@
 """Corrections to the paint svg2ooxml 0.8.2 writes into a slide (fills, outlines); called from ``slide_fixes``."""
 from __future__ import annotations
 
+import re
 from typing import Dict, List, Optional, Sequence
 
 from lxml import etree
@@ -13,6 +14,34 @@ FILLS = tuple(f"{{{A_NS}}}{name}" for name in ("noFill", "solidFill", "gradFill"
 NO_FILL = f"{{{A_NS}}}noFill"
 PROBE_MITER_LIMIT = 5  # the miter limit of the line in ``slide_fixes.PROBE_SVG``
 MITER_SCALE = 100      # svg2ooxml writes limit x 1000 where ST_PositivePercentage wants limit x 100 % x 1000
+INTERNAL_TAG = re.compile(r"s2p-[A-Za-z]+(?::[^\s:]*)*")  # the tags ``prepare_svg`` writes into titles: s2p-mk:3, s2p-pt:0, s2p-rot:30:10:20
+WRITTEN_TAG = re.compile(r"s2p-(?:mk|pt|rot)(?::[-+0-9.eE]*)+")  # exactly what is written; used on characters, which are the user's
+TAG_PREFIX = b"s2p-"
+
+
+def strip_internal_tags(root: etree._Element) -> int:
+    """Take every internal tag out of a slide: out of every attribute (descriptions, names, titles) and out of the characters.
+
+    The fixes remove the tags they use from the shapes they handle; this sweep is what guarantees that none is left
+    on anything else (a picture the converter wrote for a tagged shape, a line whose markers were left alone, the
+    characters of a text svg2ooxml built from a ``<text>`` nested in another one, title included).
+    An attribute left empty is removed, except ``name``, which the schema requires. Returns the values changed.
+    """
+    changed = 0
+    for node in root.iter():
+        if node.text and "s2p-" in node.text and WRITTEN_TAG.search(node.text):
+            node.text = WRITTEN_TAG.sub("", node.text)
+            changed += 1
+        for name, value in list(node.attrib.items()):
+            if "s2p-" not in value:
+                continue
+            rest = " ".join(INTERNAL_TAG.sub(" ", value).split())
+            if rest or name == "name":
+                node.set(name, rest)
+            else:
+                del node.attrib[name]
+            changed += 1
+    return changed
 
 
 def scale_miter_limits(root: etree._Element) -> int:
