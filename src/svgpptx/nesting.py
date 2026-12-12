@@ -34,7 +34,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 import tinycss2
 from lxml import etree
 
-from .cost import DRAWN, NOT_RENDERED, Edge, children, href_target, index_ids, local, total
+from .cost import CAP, DRAWN, NOT_RENDERED, Edge, children, href_target, index_ids, local, total
 from .geometry import IDENTITY, Matrix, format_matrix, multiply, tag
 from .inheritance import pushed_down
 from .limits import DEFAULT_LIMITS, Limits
@@ -82,7 +82,7 @@ def check_text_depth(root: etree._Element, limits: Limits = DEFAULT_LIMITS) -> N
     """Refuse a ``<text>`` whose tspans nest deeper than ``limits.max_depth`` (the tspan walkers recurse)."""
     for text in root.iter(tag("text")):
         if depth_of(text) > limits.max_depth:
-            raise NestingTooDeepError(f"text nested more than {limits.max_depth} elements deep")
+            raise NestingTooDeepError(f"the SVG nests a text more than {limits.max_depth:,} elements deep (max_depth)")
 
 
 def nesting_work(root: etree._Element) -> int:
@@ -111,10 +111,13 @@ def check_limits(root: etree._Element, limits: Limits = DEFAULT_LIMITS) -> None:
     """Raise ``NestingTooDeepError`` when what remains of the nesting is too deep for the converter."""
     depth = depth_of(root)
     if depth > limits.max_depth:
-        raise NestingTooDeepError(f"the SVG nests {depth} elements deep; more than {limits.max_depth} cannot be converted")
-    if nesting_work(root) > limits.max_nesting_work:
-        raise NestingTooDeepError("the SVG nests groups (with clip paths, masks, filters or the like, or through <use>) "
-                                  "too deeply for the number of shapes inside them")
+        raise NestingTooDeepError(f"the SVG nests {depth:,} elements deep, over the limit of {limits.max_depth:,} (max_depth)")
+    work = nesting_work(root)
+    if work > limits.max_nesting_work:
+        measured = f"{work:,}" if work < CAP else f"over {CAP:,}"
+        raise NestingTooDeepError("the SVG nests groups (with clip paths, masks, filters or the like, or through <use>) too deeply for the "
+                                  f"number of shapes inside them: a nesting work of {measured} (every shape and group, doubled for each group "
+                                  f"around it), over the limit of {limits.max_nesting_work:,} (max_nesting_work)")
 
 
 def referenced_ids(root: etree._Element) -> Set[str]:

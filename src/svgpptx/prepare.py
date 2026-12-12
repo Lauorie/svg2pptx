@@ -108,7 +108,7 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     before = len(svg_text.encode("utf-8"))
     root, recovered = parse_svg(svg_text)
     if depth_of(root) > limits.max_parse_depth:
-        raise NestingTooDeepError(f"the SVG nests more than {limits.max_parse_depth} elements deep")
+        raise NestingTooDeepError(f"the SVG nests {depth_of(root):,} elements deep, over the limit of {limits.max_parse_depth:,} (max_parse_depth)")
     check_text_depth(root, limits)  # the tspan walkers below recurse
     check_complexity(root, limits)  # before any pass that is not linear
     check_pixels(root, limits)  # from the headers of the embedded bitmaps, before any is decoded

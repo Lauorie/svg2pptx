@@ -19,6 +19,7 @@ from svgpptx.nesting import nesting_work, split_wide_groups
 NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
 LIMITS = Limits()
 QUICK = 5.0
+AT_BOUND = 20.0  # an accepted document at a bound: a bound refuses only what costs about 10 s
 ZIGZAG = "M0 0" + "".join(f" L{750 if i % 2 else 50} {i * 0.5}" for i in range(1000))   # 700,000 user units of outline
 CLIP = '<clipPath id="c"><rect x="0" y="0" width="700" height="500"/></clipPath>'
 
@@ -180,17 +181,17 @@ def test_deep_wrappers_around_several_leaves_keep_every_leaf_in_place(converter:
 # --- svg2ooxml compares every pair of shapes in a group: wide groups are cut into runs ------------------------------
 
 def test_a_wide_flat_document_converts_in_time_with_every_shape_in_order(converter: Converter, tmp_path: Path) -> None:
-    """The reviewer's 3,990 shapes in one group took 10.5 s; in runs of 250 they take a quarter of that."""
+    """The reviewer's 3,990 shapes in one group took 10.5 s; in runs of 250 they take a quarter of that (9,990: 7 s)."""
     count = LIMITS.max_drawn - 10
     body = "<title>t</title>" + "".join(f'<rect x="{i % 100 * 7}" y="{i // 100 * 7}" width="5" height="5" fill="red"/>' + ("<desc>d</desc>" if i % 900 == 0 else "")
                                          for i in range(count))
     result, seconds = timed(converter, tmp_path, doc(body))
-    assert result.ok and seconds < QUICK, (seconds, result.error_code, result.error_message)
+    assert result.ok and seconds < AT_BOUND, (seconds, result.error_code, result.error_message)
     assert boxes(tmp_path) == [(i % 100 * 7.0, i // 100 * 7.0, 5.0, 5.0) for i in range(count)]
     assert slide_root(tmp_path / "out.pptx").findall(f".//{P}grpSp") == []   # svg2ooxml writes a group without attributes as its shapes
     root, _ = parse_svg(doc(body))
     assert split_wide_groups(root) == -(-count // LIMITS.sibling_chunk)
-    assert [len(group) for group in root.findall("{http://www.w3.org/2000/svg}g")] == [250] * 15 + [240]
+    assert [len(group) for group in root.findall("{http://www.w3.org/2000/svg}g")] == [250] * 39 + [240]
     assert [child.tag.split("}")[1] for child in root][:3] == ["defs", "title", "g"]
 
 
@@ -202,9 +203,10 @@ def test_a_group_of_ordinary_width_is_not_cut(converter: Converter, tmp_path: Pa
 
 def test_the_pieces_texts_are_split_into_count_as_shapes(converter: Converter, tmp_path: Path) -> None:
     text = '<text y="20" font-size="10">' + "".join(f'<tspan x="{i % 80 * 10}" y="{20 + i // 80 * 12}">w{i}</tspan>' for i in range(1200)) + "</text>"
-    result, seconds = timed(converter, tmp_path, doc(text * 3))
-    assert (result.ok, result.error_code) == (True, None) and seconds < 2 * QUICK    # 3,603 runs: under both bounds
-    result, seconds = timed(converter, tmp_path, doc(text * 4))
+    under = (LIMITS.max_drawn - 400) // 1201
+    result, seconds = timed(converter, tmp_path, doc(text * under))
+    assert (result.ok, result.error_code) == (True, None) and seconds < AT_BOUND    # 8,407 runs: under both bounds
+    result, seconds = timed(converter, tmp_path, doc(text * (LIMITS.max_drawn // 1200 + 1)))
     assert (result.ok, result.error_code) == (False, ErrorCode.TOO_COMPLEX) and seconds < QUICK
 
 
@@ -218,7 +220,8 @@ def test_texts_drawn_through_use_are_written_out_only_within_a_budget(converter:
 
 
 def test_shapes_and_text_pieces_are_bounded_together(converter: Converter, tmp_path: Path) -> None:
-    """2,600 shapes and 2,400 pieces of text are each within their bound and 5,000 boxes on the slide."""
+    """6,000 shapes and 4,800 pieces of text are each within their bound and 10,800 boxes on the slide."""
     text = '<text y="20" font-size="10">' + "".join(f'<tspan x="{i % 80 * 10}" y="{20 + i // 80 * 12}">w{i}</tspan>' for i in range(1199)) + "</text>"
-    result, seconds = timed(converter, tmp_path, doc(row(2600) + text * 2))
+    assert LIMITS.max_drawn == 10_000 and LIMITS.max_text_runs > 4 * 1200
+    result, seconds = timed(converter, tmp_path, doc(row(6000) + text * 4))
     assert (result.ok, result.error_code) == (False, ErrorCode.TOO_COMPLEX) and "pieces of text" in (result.error_message or "") and seconds < QUICK

@@ -27,7 +27,8 @@ from svgpptx.precheck import markup_bytes, read_chunks
 
 NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
 LIMITS = Limits()
-QUICK = 5.0  # seconds: a refusal, or an accepted document near a bound
+QUICK = 5.0  # seconds: a refusal, or an ordinary document
+AT_BOUND = 20.0  # seconds: an accepted document at a bound (a bound refuses only what costs about 10 s: tools/calibrate_limits.py)
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -80,7 +81,8 @@ REFERENCES: Dict[str, Callable[[int, int], str]] = {
 def test_referenced_content_is_counted_once_per_reference(kind: str, converter: Converter, tmp_path: Path) -> None:
     result, seconds = timed(converter, tmp_path, REFERENCES[kind](USERS, CONTENT))
     assert (result.ok, result.error_code) == (False, ErrorCode.TOO_COMPLEX), (kind, result.error_message)
-    assert "clip paths, masks, patterns" in (result.error_message or "") and seconds < QUICK
+    assert "clip paths, masks and patterns" in (result.error_message or "") and "(max_reference_work)" in (result.error_message or "")
+    assert seconds < QUICK
 
 
 @pytest.mark.parametrize("kind", sorted(REFERENCES))
@@ -100,7 +102,9 @@ def test_the_count_of_references_is_the_product(tmp_path: Path) -> None:
     assert work(REFERENCES["clip-path set by a style sheet"](30, 20)) == 600
     marked = doc('<path d="M0 0' + " L5 5" * 99 + '" marker-mid="url(#m)" marker-end="url(#m)" stroke="black"/>',
                  f'<marker id="m">{rects(3)}</marker>')
-    assert work(marked) == pytest.approx(3 * 100 + 3, abs=6)   # a marker at every vertex and one at the end
+    assert work(marked) == 0   # the shapes of a marker are shapes on the slide: they count as drawn, once for every vertex
+    root, _ = parse_svg(marked)
+    assert measure_references(root).drawn_with_markers == pytest.approx(1 + 3 * 100 + 3, abs=6)   # a marker at every vertex and one at the end
     assert work(doc(rects(5, 'clip-path="url(#a)"'), '<clipPath id="a" clip-path="url(#b)"><rect/></clipPath>'
                                                      '<clipPath id="b" clip-path="url(#a)"><rect/></clipPath>')) == 10  # a cycle ends
 
@@ -115,7 +119,7 @@ def test_gradient_stops_are_counted_through_href_chains_and_per_use(converter: C
     inherited = doc(rects(1, 'fill="url(#g1)"'), f'<linearGradient id="g0">{stops(per)}</linearGradient>'
                     + "".join(f'<linearGradient id="g{i}" xlink:href="#g{i - 1}"/>' for i in range(1, chain)))
     used = doc(rects(chain, 'fill="url(#g0)"'), f'<linearGradient id="g0">{stops(per)}</linearGradient>')
-    many = doc(rects(1, 'fill="url(#g0)"'), "".join(f'<linearGradient id="g{i}">{stops(per)}</linearGradient>' for i in range(chain)))
+    many = doc(rects(1, 'fill="url(#g0)"'), "".join(f'<linearGradient id="g{i}">{"<stop/>" * per}</linearGradient>' for i in range(chain)))
     crowd = doc(rects(1, 'fill="url(#g0)"'), "".join(f'<linearGradient id="g{i}">{stops(2)}</linearGradient>' for i in range(LIMITS.max_paint_servers + 1)))
     refused, seconds = timed(converter, tmp_path, crowd)
     assert (refused.ok, refused.error_code) == (False, ErrorCode.TOO_COMPLEX) and "gradients and patterns" in (refused.error_message or "") and seconds < QUICK
@@ -134,14 +138,14 @@ def tspans(count: int) -> str:
 
 
 @pytest.mark.parametrize("name, svg, reason", [
-    ("one text of many tspans", doc(tspans(LIMITS.max_text_runs_per_text + 1)), "a text of more than"),
+    ("one text of many tspans", doc(tspans(LIMITS.max_text_runs_per_text + 1)), "a text of "),
     ("one text with a long x list", doc(f'<text y="20" x="{" ".join(str(i % 800) for i in range(LIMITS.max_text_runs_per_text + 1))}">abc</text>'),
-     "a text of more than"),
+     "a text of "),
     ("one text with a long dy list on a tspan", doc(f'<text y="20"><tspan dy="{",".join("1" for _ in range(LIMITS.max_text_runs_per_text + 1))}">abc</tspan></text>'),
-     "a text of more than"),
-    ("many texts of some tspans", doc(tspans(90) * over(LIMITS.max_text_runs, 91)), "tspans or listed positions in its texts"),
+     "a text of "),
+    ("many texts of some tspans", doc(tspans(90) * over(LIMITS.max_text_runs, 91)), "tspans and listed positions in its texts"),
     ("one text drawn many times through use", doc("".join('<use href="#t"/>' for _ in range(over(LIMITS.max_text_runs, 91))), f'<g id="t">{tspans(90)}</g>'),
-     "tspans or listed positions in its texts"),
+     "tspans and listed positions in its texts"),
     ("a megabyte of characters", doc(f'<text x="5" y="20">{"a" * (LIMITS.max_text_characters + 1)}</text>'), "characters of text"),
 ])
 def test_texts_of_too_many_pieces_are_refused(name: str, svg: str, reason: str, converter: Converter, tmp_path: Path) -> None:
@@ -158,11 +162,11 @@ def test_an_ordinary_text_of_many_tspans_converts(converter: Converter, tmp_path
 # --- R5: one huge element, or more markup than any drawing needs ---------------------------------------------------
 
 @pytest.mark.parametrize("name, body", [
-    ("path", '<path fill="none" stroke="black" d="M0 0' + "".join(f" L{i % 800} {i % 599}" for i in range(LIMITS.max_path_cost + 1)) + '"/>'),
-    ("curves", '<path fill="none" stroke="black" d="M0 0' + "".join(f" C{i % 800} {i % 599} 1 2 3 4" for i in range(LIMITS.max_path_cost // 15 + 1)) + '"/>'),
+    ("path", '<path fill="none" stroke="black" d="M0 0' + "".join(f" L{i % 9} {i % 7}" for i in range(LIMITS.max_path_cost + 1)) + '"/>'),
+    ("curves", '<path fill="none" stroke="black" d="M0 0' + "".join(f" C{i % 800} {i % 599} 1 2 3 4" for i in range(LIMITS.max_path_cost // 7 + 1)) + '"/>'),
     ("a path that is only defined", '<defs><path id="p" d="M0 0' + " L1 1" * (LIMITS.max_path_cost + 1) + '"/></defs><rect width="5" height="5"/>'),
     ("the path of a textPath", '<defs><path id="p" d="M0 0' + " L1 1" * (LIMITS.max_path_cost + 1) + '"/></defs><text><textPath href="#p">abc</textPath></text>'),
-    ("polyline", '<polyline fill="none" stroke="black" points="' + " ".join(f"{i % 800},{i % 599}" for i in range(LIMITS.max_path_cost + 1)) + '"/>'),
+    ("polyline", '<polyline fill="none" stroke="black" points="' + " ".join(f"{i % 9},{i % 7}" for i in range(LIMITS.max_path_cost + 1)) + '"/>'),
     ("implicit repeats", '<path fill="none" stroke="black" d="M0 0 l' + " 1 1" * (LIMITS.max_path_cost + 1) + '"/>'),
     ("one path through many uses", '<defs><path id="p" d="M0 0' + " L1 1" * 999 + '"/></defs>' + '<use href="#p"/>' * over(LIMITS.max_path_cost, 1000)),
 ])
@@ -268,11 +272,9 @@ def test_every_limit_is_five_times_the_largest_development_file() -> None:
               "characters": LIMITS.max_text_characters, "drawn": LIMITS.max_drawn, "path_cost": LIMITS.max_path_cost,
               "text_runs": LIMITS.max_text_runs, "longest_text": LIMITS.max_text_runs_per_text, "style_work": LIMITS.max_style_work,
               "most_stops": LIMITS.max_stops, "paint_servers": LIMITS.max_paint_servers, "stop_work": LIMITS.max_stop_work, "reference_work": LIMITS.max_reference_work,
-              "filter_work": LIMITS.max_filter_work, "nesting_work": LIMITS.max_nesting_work}
+              "filter_work": LIMITS.max_filter_work, "nesting_work": LIMITS.max_nesting_work, "drawn_with_markers": LIMITS.max_drawn}
     assert set(bounds) == set(largest)
     margins = {name: (bounds[name] / largest[name] if largest[name] else math.inf) for name in bounds}
-    # the file size is the one exception: the largest file is 44.9 MB of embedded bitmaps and the bound is 64 MiB by decision
-    # (memory, not time, is what a large file costs; the markup inside it has its own bound with 57 times the room)
-    assert margins.pop("svg_bytes") >= 1.4
+    assert margins["svg_bytes"] >= 5.0   # 256 MiB for a largest file of 44.9 MB (the model's files reach 100 MB)
     assert all(margin >= 5.0 for margin in margins.values()), margins
     assert largest["drawn"] == 782 and largest["svg_bytes"] > 44_000_000   # the figures the documentation quotes
