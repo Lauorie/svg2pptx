@@ -19,7 +19,9 @@ old one. Contours that touch in a vertex or run along each other are not resolve
 ``fill.rule``), and neither is an outline whose analysis would take too long: the crossings of a contour grow with
 the square of its points (a zigzag of 800 points crosses itself 240,000 times and took 100 s), so the segment
 pairs looked at, the crossings found and the point-in-loop tests are counted (``_Work``) against a bound for the
-shape and for the document.
+shape and for the document. Splitting a stroked shape adds a shape; when the document has no room left under its
+bound on drawn shapes (``room``), a stroked shape is left as it is and reported too, instead of the whole
+document being refused for a shape this step added.
 """
 from __future__ import annotations
 
@@ -261,9 +263,19 @@ def _nonzero_outline(subpaths: Sequence[Subpath], work: _Work) -> Tuple[Optional
     return _polygon_data([loop for loop, keep in zip(separate, kept, strict=True) if keep]), True
 
 
+def _stroked(node: etree._Element) -> bool:
+    """Whether a shape has an outline or markers that must keep the outline as written (it is split in two then)."""
+    return (node.get("stroke") or "none") != "none" or any(node.get(name) for name in ("marker-start", "marker-mid", "marker-end"))
+
+
+def _copies(node: etree._Element, uses: int) -> int:
+    """How often a shape may be drawn: once, and for each ``<use>`` of the document when it (or what holds it) can be referred to."""
+    return 1 + (uses if any(holder.get("id") for holder in (node, *node.iterancestors())) else 0)
+
+
 def _rewrite(node: etree._Element, data: str) -> None:
     """Put the new outline on a shape; a stroked or marked shape keeps its own outline for the stroke."""
-    stroked = (node.get("stroke") or "none") != "none" or any(node.get(name) for name in ("marker-start", "marker-mid", "marker-end"))
+    stroked = _stroked(node)
     target = node
     if stroked:
         target = copy.deepcopy(node)
@@ -287,9 +299,15 @@ def _rewrite(node: etree._Element, data: str) -> None:
         target.set("fill", "none")
 
 
-def resolve_fill_rules(root: etree._Element) -> FillRuleStats:
-    """Rewrite the outline of every nonzero-filled shape whose contours nest or cross. See the module text."""
+def resolve_fill_rules(root: etree._Element, room: Optional[int] = None) -> FillRuleStats:
+    """Rewrite the outline of every nonzero-filled shape whose contours nest or cross. See the module text.
+
+    Args:
+        root: The parsed document.
+        room: How many shapes the document may still gain (its bound on drawn shapes less what it draws); None for no bound.
+    """
     resolved = unresolved = 0
+    uses = sum(1 for _ in root.iter(tag("use")))
     deadline = time.monotonic() + TIME_BUDGET
     work = _Work()
     for node in list(root.iter(*(tag(name) for name in FILLED))):
@@ -304,6 +322,11 @@ def resolve_fill_rules(root: etree._Element) -> FillRuleStats:
         if not analysed:
             unresolved += 1
         elif data is not None:
+            added = _copies(node, uses) if _stroked(node) else 0
+            if room is not None and added > room:
+                unresolved += 1   # no room for the second shape: drawn even-odd, as before this step existed
+                continue
+            room = None if room is None else room - added
             _rewrite(node, data)
             resolved += 1
     if unresolved:

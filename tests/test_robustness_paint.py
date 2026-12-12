@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import random
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Tuple
 
@@ -17,10 +18,13 @@ from PIL import Image
 
 from conftest import data_uri, pictures, shapes, slide_root
 from svgpptx import ConversionResult, Converter, ErrorCode
+from svgpptx.bitmaps import BitmapConfig
 from svgpptx.copy_allowance import BitmapAllowance
 from svgpptx.fill_rule import DOCUMENT_WORK, nonzero_outline, resolve_fill_rules
 from svgpptx.lenient import parse_svg
+from svgpptx.limits import Limits
 from svgpptx.outline import outline_of
+from svgpptx.prepare import prepare_svg
 
 NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
 QUICK = 5.0
@@ -129,6 +133,24 @@ def test_many_outlines_that_each_stay_inside_the_bound_stop_at_the_document_boun
     assert time.monotonic() - started < QUICK
     assert stats.resolved >= 1 and stats.unresolved >= 1 and stats.resolved + stats.unresolved <= 60
     assert DOCUMENT_WORK < 20_000_000
+
+
+def test_a_stroked_outline_is_split_only_while_the_document_has_room_for_another_shape() -> None:
+    star = '<path d="M30 0 L50 60 L0 20 L60 20 L10 60 Z" fill="black" stroke="red"/>'
+    root, _ = parse_svg(doc(star * 5))
+    stats = resolve_fill_rules(root, room=2)
+    assert (stats.resolved, stats.unresolved) == (2, 3) and len(root.findall(".//{*}path")) == 7
+    root, _ = parse_svg(doc('<use href="#s"/><use href="#s" x="70"/><use href="#s" x="140"/>', star.replace("<path", '<path id="s"')))
+    assert resolve_fill_rules(root, room=3).resolved == 0, "drawn once where it stands and once for each use: four more shapes"
+    root, _ = parse_svg(doc(star.replace(' stroke="red"', "") * 5))
+    assert resolve_fill_rules(root, room=0).resolved == 5, "a shape without a stroke is rewritten in place"
+
+
+def test_a_document_at_the_bound_on_shapes_is_not_refused_for_the_shapes_the_fill_rule_would_add() -> None:
+    """Every stroked pentagram would become two shapes: 30 of them under a bound of 40 were refused as 60 where they convert without the fill rule."""
+    stars = "".join(f'<path fill="black" stroke="red" transform="translate({i * 8},0)" d="M3 0 L5 6 L0 2 L6 2 L1 6 Z"/>' for i in range(30))
+    text, stats = prepare_svg(doc(stars), BitmapConfig(), replace(Limits(), max_drawn=40))
+    assert stats.fill_rules_resolved == 10 and "fill.rule" in stats.unsupported and text.count("<path") == 40
 
 
 # --- shapes added by the paint steps are counted -------------------------------------------------------------------

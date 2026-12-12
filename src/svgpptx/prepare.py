@@ -8,7 +8,7 @@ text rewrites (``text``), and serialises it again.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Tuple
 
 from lxml import etree
@@ -21,6 +21,7 @@ from .canvas import disable_empty_viewports, normalise_canvas
 from .clip_shapes import polys_in_clips_to_paths
 from .complexity import check_drawn, check_references
 from .complexity import check_structure as check_complexity
+from .cost import CAP
 from .css import inline_css, normalise_font_weights
 from .css_geometry import apply_css_geometry
 from .dashes import limit_dashes
@@ -154,11 +155,11 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     clipped = polys_in_clips_to_paths(root)  # after the shape rules have judged the points
     inlined = inline_uses(root)  # before the dashes and transforms are looked at: the copies are ordinary shapes
     drawn_markers = draw_markers(root)  # after the uses: every marked shape stands in the tree itself
-    fill_rules = resolve_fill_rules(root)  # after the markers: they are placed on the outline as written
+    # the markers drawn are shapes: over the limit, refused here, before the steps below work on them
+    shapes_now = check_drawn(root, limits if drawn_markers.drawn else replace(limits, max_drawn=CAP))
+    fill_rules = resolve_fill_rules(root, max(0, limits.max_drawn - shapes_now))  # after the markers: they are placed on the outline as written
     if fill_rules.unresolved:
         unsupported = merge(unsupported, ("fill.rule",))
-    if drawn_markers.drawn or fill_rules.resolved:
-        check_drawn(root, limits)  # the markers drawn and the outlines split in two are shapes: over the limit, refused before the steps below work on them
     dashes = limit_dashes(root, limits)  # after the path data is normalised, before svg2ooxml expands the dashes
     transforms = normalise_transforms(root)
     elliptical = rounded_rects_to_paths(root)  # needs the final transforms
