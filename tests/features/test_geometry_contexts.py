@@ -135,6 +135,7 @@ def test_preparation_cost_does_not_grow_with_rounded_rects_times_elements(monkey
     import time  # noqa: PLC0415
     monkeypatch.setattr("svgpptx.prepare.check_complexity", lambda *args: None)
     monkeypatch.setattr("svgpptx.prepare.check_drawn", lambda *args: None)  # 19,200 shapes are over the converter's limit (D22); this measures prepare alone
+    monkeypatch.setattr("svgpptx.prepare.check_references", lambda *args: None)  # which counts the drawn shapes too, with those of markers
     defs = "".join(f'<rect id="r{i}" x="1" y="1" width="30" height="12" rx="3" fill="red"/>' for i in range(800))
     body = "".join(f'<use href="#r{i}" x="{i % 40 * 9}" y="{i // 40 * 9}"/>' for i in range(800))
     body += "".join(f'<circle cx="{i % 100}" cy="{i // 100}" r="1" fill="blue"/>' for i in range(18400))
