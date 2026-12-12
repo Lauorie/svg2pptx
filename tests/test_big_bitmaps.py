@@ -144,6 +144,30 @@ def test_an_empty_slide_for_a_document_that_draws_something_is_a_failure_not_an_
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize("name, document", [
+    # a fuzzed file lost its ``</style>``: the lenient reading puts the whole drawing inside the style sheet
+    ("inside a style element", HEAD + "<style>.a{fill:red}" + DIAGRAM + "</style></svg>"),
+    ("inside a title", HEAD + "<title>t" + DIAGRAM + "</title></svg>"),
+    ("inside a gradient", HEAD + '<linearGradient id="g">' + DIAGRAM + "</linearGradient></svg>"),
+    ("inside a shape", HEAD + '<rect width="0" height="0">' + DIAGRAM + "</rect></svg>"),
+    ("inside an unknown element", HEAD + "<blink>" + DIAGRAM + "</blink></svg>"),
+])
+def test_what_stands_where_nothing_is_rendered_is_not_counted_as_drawn(name: str, document: str, inprocess_converter: Converter,
+                                                                       tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Found by the fuzzer: such a file draws nothing in a browser, so its empty slide is an empty SVG and no failure."""
+    monkeypatch.setattr(engine_module, "summarize", lambda path: SlideSummary(0, 0, 0))
+    result = inprocess_converter.convert_text(document, tmp_path / "a.pptx")
+    assert result.error_code is ErrorCode.EMPTY_SVG, (name, result.error_message)
+
+
+def test_texts_in_groups_links_and_nested_canvases_are_counted_as_drawn(inprocess_converter: Converter, tmp_path: Path,
+                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine_module, "summarize", lambda path: SlideSummary(0, 0, 0))
+    body = "<g><a href='#x'><svg><switch>" + DIAGRAM + "</switch></svg></a></g>"
+    result = inprocess_converter.convert_text(HEAD + body + "</svg>", tmp_path / "a.pptx")
+    assert result.error_code is ErrorCode.CONVERSION_FAILED, result.error_message
+
+
 def _corpus() -> List[Path]:
     root = Path(__file__).resolve().parents[1] / "corpora"
     return sorted([*(root / "dev" / "svg").glob("*.svg"), *(root / "dev_unofficial" / "svg").glob("*.svg")])

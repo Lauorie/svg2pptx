@@ -123,12 +123,14 @@ def substitute(root: etree._Element, threshold: int) -> Swaps:
 def count_certain(root: etree._Element) -> int:
     """The pictures and non-empty texts a document draws: what a slide without shapes cannot be the right answer to.
 
-    Shapes are not counted: one without size or paint draws nothing, and telling is the converter's matter.
+    Shapes are not counted: one without size or paint draws nothing, and telling is the converter's matter. Nor is
+    anything that stands where nothing is rendered - in definitions, and equally in a style sheet, a title, a shape
+    or an unknown element, where the lenient reading of a broken file can leave a whole drawing.
     """
-    hidden = {tag(name) for name in ("defs", "symbol", "clipPath", "mask", "marker", "pattern")}
+    rendering = {tag(name) for name in ("svg", "g", "a", "switch")}
     found = 0
     for node in root.iter(tag("image"), tag("text")):
-        if any(ancestor.tag in hidden for ancestor in node.iterancestors()):
+        if any(ancestor.tag not in rendering for ancestor in node.iterancestors()):
             continue
         if node.tag == tag("image"):
             found += _is_embedded(node.get("href") or node.get(XLINK_HREF) or "")
