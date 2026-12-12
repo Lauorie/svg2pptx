@@ -36,7 +36,7 @@ import logging
 import math
 import time
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from lxml import etree
 
@@ -161,14 +161,16 @@ def _rewrite(node: etree._Element, data: str) -> None:
         target.set("fill", "none")
 
 
-def resolve_fill_rules(root: etree._Element, room: Optional[int] = None) -> FillRuleStats:
+def resolve_fill_rules(root: etree._Element, room: Optional[Callable[[], int]] = None) -> FillRuleStats:
     """Rewrite the outline of every nonzero-filled shape whose contours nest or cross. See the module text.
 
     Args:
         root: The parsed document.
-        room: How many shapes the document may still gain (its bound on drawn shapes less what it draws); None for no bound.
+        room: Tells how many shapes the document may still gain (its bound on drawn shapes less what it draws); None
+            for no bound. Asked once, when the first stroked shape is about to be split.
     """
     resolved = unresolved = 0
+    left: Optional[int] = None
     uses = sum(1 for _ in root.iter(tag("use")))
     pool = Budget(DOCUMENT_STEPS, time.monotonic() + TIME_BUDGET)
     for node in list(root.iter(*(tag(name) for name in FILLED))):
@@ -181,10 +183,12 @@ def resolve_fill_rules(root: etree._Element, room: Optional[int] = None) -> Fill
             unresolved += 1
         elif data is not None:
             added = _copies(node, uses) if _stroked(node) else 0
-            if room is not None and added > room:
-                unresolved += 1   # no room for the second shape: drawn even-odd, as before this step existed
-                continue
-            room = None if room is None else room - added
+            if added and room is not None:
+                left = room() if left is None else left
+                if added > left:
+                    unresolved += 1   # no room for the second shape: drawn even-odd, as before this step existed
+                    continue
+                left -= added
             _rewrite(node, data)
             resolved += 1
     if unresolved:

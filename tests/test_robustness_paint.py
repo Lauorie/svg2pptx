@@ -119,12 +119,12 @@ def test_such_an_outline_converts_at_once_and_is_reported(converter: Converter, 
 def test_a_stroked_outline_is_split_only_while_the_document_has_room_for_another_shape() -> None:
     star = '<path d="M30 0 L50 60 L0 20 L60 20 L10 60 Z" fill="black" stroke="red"/>'
     root, _ = parse_svg(doc(star * 5))
-    stats = resolve_fill_rules(root, room=2)
+    stats = resolve_fill_rules(root, room=lambda: 2)
     assert (stats.resolved, stats.unresolved) == (2, 3) and len(root.findall(".//{*}path")) == 7
     root, _ = parse_svg(doc('<use href="#s"/><use href="#s" x="70"/><use href="#s" x="140"/>', star.replace("<path", '<path id="s"')))
-    assert resolve_fill_rules(root, room=3).resolved == 0, "drawn once where it stands and once for each use: four more shapes"
+    assert resolve_fill_rules(root, room=lambda: 3).resolved == 0, "drawn once where it stands and once for each use: four more shapes"
     root, _ = parse_svg(doc(star.replace(' stroke="red"', "") * 5))
-    assert resolve_fill_rules(root, room=0).resolved == 5, "a shape without a stroke is rewritten in place"
+    assert resolve_fill_rules(root, room=lambda: 0).resolved == 5, "a shape without a stroke is rewritten in place"
 
 
 def test_a_document_at_the_bound_on_shapes_is_not_refused_for_the_shapes_the_fill_rule_would_add() -> None:
