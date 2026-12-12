@@ -11,6 +11,8 @@ marker's content, transformed as SVG says:
     translate(vertex) rotate(angle) scale(stroke width) translate(-reference) fit(viewBox -> viewport)
 
 and the marker property is taken off the shape. Content cut by the marker's viewport is cut geometrically.
+The line and the copies drawn for it are put into one group, where the line stood: on the slide a student moves an
+arrow as one thing (``paint_fixes.name_marker_groups`` names the group).
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from lxml import etree
 
+from .complexity import TooComplexError
 from .cost import index_ids, local
 from .geometry import Matrix, element_matrix, format_matrix, linear_scale, multiply, parse_transform, tag
 from .lengths import fmt_number, to_user_units
@@ -29,22 +32,27 @@ from .marker_defs import (
     SHAPES,
     ContentShape,
     MarkerDef,
+    apply,
     bounds,
     clip_polygon,
     clip_polyline,
     content_shapes,
     hidden,
+    native_kind,
     outside,
     read_marker,
 )
 from .outline import Piece, Point, Subpath, outline_of
+from .paint_values import parse_colour
 from .stroke_geometry import root_matrix
 
 logger = logging.getLogger(__name__)
 SLOTS = ("marker-start", "marker-mid", "marker-end")
 MARKED = frozenset(("line", "path", "polyline", "polygon"))
-NOT_DRAWN = frozenset("defs symbol clipPath mask marker pattern".split())
-MAX_INSTANCES = 2000     # marker copies written per document; beyond that the rest is left to the converter
+NOT_DRAWN = frozenset(["defs", "symbol", "clipPath", "mask", "marker", "pattern"])
+MAX_INSTANCES = 8000     # marker copies written per document; more is refused. Measured: 8,000 on one line 11 s / 380 MB, 6,000 on 3,000 lines 15 s / 470 MB
+GROUP_MARK = "data-s2p-heads"  # on a line grouped with its copies: "a" (copies on its ends only) or "m" (elsewhere too); read by ``markers``
+NEAR_TIE_PX = 0.25       # page pixels a measure may be past its allowance and still count as within it
 TIP_REACH = 1.0          # stroke widths the tip of a native head may be away from where SVG has it
 MIDDLE_REACH = 0.5       # the same for the middle of the content (a dot or diamond sits on the end with its middle)
 SIDE_REACH = 0.25        # stroke widths the content may be off the line sideways
@@ -62,6 +70,8 @@ class MarkerStats:
     """What ``draw_markers`` did."""
 
     drawn: int = 0      # marker copies written as shapes
+    shapes: int = 0     # the shapes those copies hold
+    grouped: int = 0    # lines put into a group with their copies
     dropped: int = 0    # marker properties removed because the marker draws nothing (no size, hidden or no content)
 
 
@@ -141,10 +151,17 @@ def _opaque(node: etree._Element, names: Sequence[str]) -> bool:
 
 
 def _plain(shape: ContentShape, line: etree._Element) -> bool:
-    """Whether a native head in the line's colour can stand for this content shape: one opaque flat colour, fill or outline."""
+    """Whether a native head can stand for this content shape: one opaque flat colour, fill or outline, and that the colour of the line.
+
+    A native line end always has its line's colour. (The outline svg2ooxml draws for a head of another colour would
+    stay a shape of its own, turned along the chord of a curved line instead of its end: such a head is drawn here.)
+    """
     node = shape.node
     fill, stroke = _paint(node, "fill", line), _paint(node, "stroke", line)
     if fill.startswith("url(") or stroke.startswith("url(") or (fill != "none" and stroke != "none"):
+        return False
+    own, of_line = parse_colour(stroke if fill == "none" else fill), parse_colour(line.get("stroke"))
+    if own is None or of_line is None or own[0] != of_line[0]:
         return False
     return _opaque(node, ("opacity", "fill-opacity", "stroke-opacity")) and (node.get("stroke-dasharray") or "none") == "none"
 
@@ -169,23 +186,48 @@ class _Marked:
         self.vertices = vertices(self.subpaths)
         self.copies: List[etree._Element] = []
         self.dropped = 0
+        self.between = False  # whether a copy stands anywhere but on a free end of the line
 
     def _stroke_width(self) -> float:
         value = to_user_units(self.shape, self.shape.get("stroke-width") or "1", "xy")
         return value if value is not None and value >= 0 else 1.0
 
+    def _round(self, marker: MarkerDef, shapes: Sequence[ContentShape]) -> bool:
+        """Whether the content looks the same at every angle: whole circles about the reference point (a dot, a ring)."""
+        (a, _, _, d, _, _) = marker.fit
+        if not shapes or not math.isclose(abs(a), abs(d), rel_tol=1e-9):
+            return False
+        unit = self.width if marker.stroke_units else 1.0
+        reach = max(SIDE_REACH * self.width, SIDE_REACH_PX / self.page_scale) + NEAR_TIE_PX / self.page_scale
+        clip = marker.content_clip() if marker.clips else None
+        for shape in shapes:
+            node, (ma, mb, mc, md, _, _) = shape.node, shape.matrix
+            radii = (node.get("r"),) * 2 if local(node) == "circle" else (node.get("rx"), node.get("ry")) if local(node) == "ellipse" else (None, None)
+            lengths = [to_user_units(node, radius, "xy") if radius else None for radius in radii]
+            if None in lengths or not math.isclose(lengths[0], lengths[1], rel_tol=1e-9) or lengths[0] <= 0:
+                return False
+            turned = math.isclose(ma, md, abs_tol=1e-9) and math.isclose(mb, -mc, abs_tol=1e-9)
+            mirrored = math.isclose(ma, -md, abs_tol=1e-9) and math.isclose(mb, mc, abs_tol=1e-9)
+            box = bounds([shape], None)
+            if not (turned or mirrored) or box is None or (clip is not None and outside(shape, clip)):
+                return False
+            centre = apply(marker.fit, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+            if math.hypot(centre[0] - marker.reference[0], centre[1] - marker.reference[1]) * unit > reach:
+                return False
+        return True
+
     def _native(self, slot: str, marker: MarkerDef, shapes: Sequence[ContentShape], simple: bool) -> bool:
         """Whether the converter's outline for this slot may become (or stay beside) a native line end."""
         if slot == "marker-mid" or not simple or len(self.subpaths) != 1 or self.subpaths[0].closed or len(self.vertices) < 2:
             return False
-        if marker.angle is not None or (slot == "marker-start" and not marker.reverse_start):
-            return False
+        if (marker.angle is not None or (slot == "marker-start" and not marker.reverse_start)) and not self._round(marker, shapes):
+            return False  # a native end follows the line and points out of it; only a dot does not care
         if (self.shape.get("stroke") or "none") == "none":
             return False  # no line, no line end
         if any(hidden(child) for child in marker.node.iter() if isinstance(child.tag, str)):
             return False
-        if not all(_plain(shape, self.shape) for shape in shapes) or self.width <= 0:
-            return False
+        if len(shapes) != 1 or not _plain(shapes[0], self.shape) or self.width <= 0 or native_kind(shapes[0], marker.fit) is None:
+            return False  # the slide fixes turn one outline of a standard head into a line end
         box = bounds(shapes, marker.content_clip() if marker.clips else None)
         if box is None:
             return False
@@ -194,14 +236,15 @@ class _Marked:
         tip = (max(box[0] * a, box[2] * a) + e - marker.reference[0]) * unit
         middle = ((box[0] + box[2]) / 2 * a + e - marker.reference[0]) * unit
         side = ((box[1] + box[3]) / 2 * d + f - marker.reference[1]) * unit
-        along = max(TIP_REACH * self.width, TIP_REACH_PX / self.page_scale)
-        if abs(side) > max(SIDE_REACH * self.width, SIDE_REACH_PX / self.page_scale):
+        tie = NEAR_TIE_PX / self.page_scale  # a hair past an allowance is no reason to give up the native end
+        along = max(TIP_REACH * self.width, TIP_REACH_PX / self.page_scale) + tie
+        if abs(side) > max(SIDE_REACH * self.width, SIDE_REACH_PX / self.page_scale) + tie:
             return False
-        if abs(tip) > along and abs(middle) > MIDDLE_REACH * self.width:
+        if abs(tip) > along and abs(middle) > MIDDLE_REACH * self.width + tie:
             return False
         sizing = max(self.width, MIN_HEAD_LINE_PX / self.page_scale)  # a native head is sized by its line, of at least 2 pt
         sizes = (abs((box[2] - box[0]) * a) * unit, abs((box[3] - box[1]) * d) * unit)
-        return all(SMALLEST_HEAD * SIZE_SLACK[0] * sizing <= size <= LARGEST_HEAD * SIZE_SLACK[1] * sizing for size in sizes)
+        return all(SMALLEST_HEAD * SIZE_SLACK[0] * sizing - tie <= size <= LARGEST_HEAD * SIZE_SLACK[1] * sizing + tie for size in sizes)
 
     def _copy(self, marker: MarkerDef, vertex: Vertex, angle: float, shapes: Sequence[ContentShape], simple: bool) -> Optional[etree._Element]:
         """The group that draws one marker at one vertex, in the coordinates of the marked shape's parent."""
@@ -277,8 +320,8 @@ class _Marked:
                 continue
             places = {"marker-start": [0], "marker-end": [last], "marker-mid": list(range(1, last))}[slot]
             if len(places) > budget - len(self.copies):
-                logger.warning("markers left to the converter: more than %d copies in one document", MAX_INSTANCES)
-                continue
+                raise TooComplexError(f"the SVG draws more than {MAX_INSTANCES} markers; that cannot be converted")
+            self.between = self.between or slot == "marker-mid" or any(subpath.closed for subpath in self.subpaths)
             for index in places:
                 vertex = self.vertices[index]
                 angle = marker.angle if marker.angle is not None else vertex.angle() + (180.0 if marker.reverse_start and slot == "marker-start" else 0.0)
@@ -294,7 +337,7 @@ def draw_markers(root: etree._Element) -> MarkerStats:
     ids = index_ids(root)
     definitions: Dict[etree._Element, MarkerDef] = {}
     page = root_matrix(root)
-    drawn = dropped = 0
+    drawn = dropped = pieces = grouped = 0
     for shape in list(root.iter(*(tag(name) for name in MARKED))):
         if any(local(ancestor) in NOT_DRAWN for ancestor in shape.iterancestors()):
             continue
@@ -309,9 +352,18 @@ def draw_markers(root: etree._Element) -> MarkerStats:
         marked = _Marked(shape, markers, linear_scale(multiply(page, element_matrix(shape))))
         drawn += marked.resolve(MAX_INSTANCES - drawn)
         dropped += marked.dropped
-        anchor = shape
-        for group in marked.copies:  # after the shape, in drawing order: markers lie on top of their line
-            group.tail, anchor.tail = anchor.tail, None
-            anchor.addnext(group)
-            anchor = group
-    return MarkerStats(drawn, dropped)
+        if marked.copies:
+            held = sum(1 for group in marked.copies for node in group.iter() if isinstance(node.tag, str) and local(node) in SHAPES)
+            _group(shape, marked.copies)
+            shape.set(GROUP_MARK, "m" if marked.between else "a")
+            pieces, grouped = pieces + held, grouped + 1
+    return MarkerStats(drawn=drawn, dropped=dropped, shapes=pieces, grouped=grouped)
+
+
+def _group(shape: etree._Element, copies: Sequence[etree._Element]) -> None:
+    """Put a line and its marker copies into one plain group where the line stood: the line first, the copies on top of it."""
+    wrapper = etree.Element(tag("g"))
+    wrapper.tail, shape.tail = shape.tail, None
+    shape.addprevious(wrapper)
+    wrapper.append(shape)
+    wrapper.extend(copies)

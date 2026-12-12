@@ -23,6 +23,7 @@ from features.paintkit import (
     render,
     solid,
 )
+from features.shapegeom import frame_px
 
 Convert = Callable[..., Converted]
 Point = Tuple[float, float]
@@ -225,7 +226,7 @@ def test_a_bar_or_another_drawing_keeps_its_own_colour_and_geometry(convert: Con
     assert outline(stroke_line).tail is None and solid(head)[0] == colour
     expected = expected_vertices(points, (250, 50), 0.0, 1.2, ref=(5, 5))
     if head.find(".//{*}prstGeom") is not None:  # a rectangle stays a rectangle: its frame is the bar
-        x, y, w, h = (value / EMU for value in frame(head))
+        x, y, w, h = frame_px(head)   # on the slide: the bar is in one group with its line
         xs, ys = [px for px, _ in expected], [py for _, py in expected]
         assert (x, y, x + w, y + h) == pytest.approx((min(xs), min(ys), max(xs), max(ys)), abs=0.05)
     else:
@@ -235,9 +236,9 @@ def test_a_bar_or_another_drawing_keeps_its_own_colour_and_geometry(convert: Con
 def test_a_circle_marker_is_a_shape_whose_extent_is_the_circle(convert: Convert) -> None:
     _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"'), defs=marker('<circle cx="5" cy="5" r="3" fill="#00f"/>', ref="5 5"))
     _, head = shapes(root)
-    xs = [x for x, _ in outline_points(head)]
-    ys = [y for _, y in outline_points(head)]
-    assert (min(xs), max(xs), min(ys), max(ys)) == pytest.approx((246.4, 253.6, 46.4, 53.6), abs=0.05) and solid(head)[0] == (0, 0, 255)
+    x, y, w, h = frame_px(head)   # an ellipse, in one group with its line
+    assert (x, x + w, y, y + h) == pytest.approx((246.4, 253.6, 46.4, 53.6), abs=0.05) and solid(head)[0] == (0, 0, 255)
+    assert head.find(".//{*}prstGeom").get("prst") == "ellipse"
 
 
 def test_an_arrow_with_a_second_part_keeps_both_parts(convert: Convert) -> None:
@@ -245,8 +246,8 @@ def test_an_arrow_with_a_second_part_keeps_both_parts(convert: Convert) -> None:
     _, root = convert(line(50, 50, 250, 50, 'marker-end="url(#m)"'), defs=marker(content))
     _, triangle, dot = shapes(root)
     assert solid(triangle)[0] == (0, 0, 0) and solid(dot)[0] == (255, 255, 255)
-    xs = [x for x, _ in outline_points(dot)]
-    assert (min(xs) + max(xs)) / 2 == pytest.approx(250 + (2 - 8) * 1.2, abs=0.05)
+    x, y, w, h = frame_px(dot)
+    assert (x + w / 2, y + h / 2, w) == pytest.approx((250 + (2 - 8) * 1.2, 50, 3.6), abs=0.05)
 
 
 def test_a_marker_scaled_by_the_stroke_width_follows_a_thicker_line(convert: Convert) -> None:

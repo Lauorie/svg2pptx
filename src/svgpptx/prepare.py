@@ -8,7 +8,7 @@ text rewrites (``text``), and serialises it again.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Tuple
 
 from lxml import etree
@@ -21,8 +21,8 @@ from .complexity import check_structure as check_complexity
 from .css import inline_css, normalise_font_weights
 from .css_geometry import apply_css_geometry
 from .dashes import limit_dashes
-from .fill_rule import resolve_fill_rules
 from .external_resources import drop_external_resources
+from .fill_rule import resolve_fill_rules
 from .gradient_plans import PaintPlan, plan_gradients
 from .lenient import parse_svg
 from .limits import DEFAULT_LIMITS, Limits
@@ -175,7 +175,8 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     styled += write_bidi_controls(root)  # unicode-bidi as formatting characters: after the cuts, before the marks
     encoded = encode_texts(root)  # after every text rewrite: what svg2ooxml loses is written into the characters
     collapsed = collapse_wrappers(root, limits)  # last: every step above read the groups as written
-    check_drawn(root, limits)  # every piece of text is a shape of its own by now
+    # every piece of text is a shape of its own by now; marker copies have a budget of their own (``marker_instances.MAX_INSTANCES``)
+    check_drawn(root, replace(limits, max_drawn=limits.max_drawn + drawn_markers.shapes))
     chunked = split_wide_groups(root, limits)
     check_limits(root, limits)
     if not (styled or bitmaps.changed or markers or split or rotated or scripts or recovered or geometry or shapes.rewritten
