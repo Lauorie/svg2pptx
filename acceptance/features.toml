@@ -1043,8 +1043,18 @@ tests = [
   "tests/features/test_markers_placement.py::test_an_oversized_marker_gives_exactly_one_arrow",
   "tests/features/test_markers_native.py::test_a_marker_larger_than_the_largest_native_size_is_drawn_as_a_shape",
   "tests/features/test_markers_native.py::test_a_marker_whose_tip_lies_far_beyond_the_line_end_is_drawn_where_svg_puts_it",
+  "tests/features/test_marker_groups.py::test_a_drawn_head_is_in_one_group_with_its_line_at_the_lines_place",
+  "tests/features/test_marker_groups.py::test_every_marked_line_with_drawn_markers_is_one_named_group",
+  "tests/features/test_marker_groups.py::test_two_lines_are_two_groups_and_a_line_with_native_ends_is_not_grouped",
+  "tests/features/test_marker_groups.py::test_a_group_of_the_user_is_not_renamed",
+  "tests/features/test_marker_groups.py::test_a_tip_within_a_quarter_pixel_of_the_allowance_stays_a_native_end",
+  "tests/features/test_marker_groups.py::test_a_size_within_a_quarter_pixel_of_the_range_stays_a_native_end",
+  "tests/features/test_marker_groups.py::test_a_head_within_a_quarter_pixel_of_the_sideways_allowance_stays_native",
+  "tests/features/test_marker_groups.py::test_loose_marker_outlines_kept_on_the_slide_are_wrapped_without_moving",
+  "tests/features/test_marker_groups.py::test_2500_lines_with_a_drawn_head_on_both_ends_convert",
+  "tests/features/test_marker_groups.py::test_more_markers_than_the_budget_are_refused_and_not_left_half_drawn",
 ]
-note = "marker-end on line, path, polyline: a native tailEnd at the end of the line, of the marker's size and colour. Standard arrowheads become a native tailEnd of sm/med/lg size (error bound asserted); the tip sits on the line end while SVG puts it (tipX - refX) x scale beyond (1.2 px at 2 px width, 2.4 px at 4 px, pixel checked against Chromium)."
+note = "marker-end on line, path, polyline: a native tailEnd at the end of the line, of the marker's size and colour. Standard arrowheads become a native tailEnd of sm/med/lg size (error bound asserted); the tip sits on the line end while SVG puts it (tipX - refX) x scale beyond (1.2 px at 2 px width, 2.4 px at 4 px, pixel checked against Chromium). A tip, a sideways offset or a size up to 0.25 px past its allowance still gives the native end (review P7: ties and near ties were drawn). Every head that is drawn as a shape - it does not fit a native end, is no standard head, has another colour than its line - is written by marker_instances where SVG puts it (other-coloured heads on curved lines were svg2ooxml's own outlines before, turned along the chord: 0.6 to 1.6 px off Chromium's centre of mass, now within 0.15 px) and is in ONE GROUP with its line (p:grpSp named 'Arrow N', or 'Line with markers N' when markers stand between the ends; the line first, its heads above it, at the line's place in the drawing order; the group's child space equals its frame, so nothing moves or scales; XSD-valid). The wrapper group is merged away like any other when the nesting is too costly (nesting), and then the heads are loose again. Marker copies have a budget of their own, 8,000 a document (measured: 2,500 lines with a drawn head on both ends convert in 12 s / 400 MB; they were refused as more than 4,000 shapes); more is refused as too_complex, never left half drawn. Development files: native ends 532 -> 563, loose head shapes 169 (108 drawn + 61 kept converter outlines) -> 138, all grouped."
 
 [[feature]]
 id = "markers.marker-start"
@@ -1109,6 +1119,11 @@ tests = [
   "tests/features/test_markers_native.py::test_user_space_markers_are_sized_by_the_marker_not_the_line",
   "tests/test_arrows.py::test_arrowhead_of_another_colour_keeps_its_own_shape_without_the_line_stroke",
   "tests/features/test_markers_drawn.py::test_a_circle_marker_on_every_vertex_of_a_polygon_stays_a_circle",
+  "tests/features/test_marker_groups.py::test_a_dot_marker_is_a_native_oval_end_whatever_its_orientation",
+  "tests/features/test_marker_groups.py::test_only_a_circle_about_the_reference_point_may_ignore_the_orientation",
+  "tests/features/test_marker_groups.py::test_a_head_no_native_end_stands_for_is_drawn_exactly_and_grouped",
+  "tests/features/test_marker_groups.py::test_the_preparation_and_the_slide_fixes_agree_on_what_a_standard_head_is",
+  "tests/features/test_marker_groups.py::test_a_head_in_another_colour_sits_where_chromium_draws_it",
 ]
 note = "Markers a native line end cannot express (another colour, another drawing) stay as their own shape at the line's end. Outline vertices equal the exact marker transform (0.0 px)."
 

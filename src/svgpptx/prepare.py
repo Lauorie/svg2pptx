@@ -8,7 +8,7 @@ text rewrites (``text``), and serialises it again.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Tuple
 
 from lxml import etree
@@ -154,10 +154,9 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     clipped = polys_in_clips_to_paths(root)  # after the shape rules have judged the points
     inlined = inline_uses(root)  # before the dashes and transforms are looked at: the copies are ordinary shapes
     drawn_markers = draw_markers(root)  # after the uses: every marked shape stands in the tree itself
-    if drawn_markers.drawn:
-        check_drawn(root, limits)  # the markers drawn are shapes: over the limit, refused here, before the steps below work on them
-    # after the markers: they are placed on the outline as written; a stroked shape is split in two only while there is room for one more
-    fill_rules = resolve_fill_rules(root, lambda: limits.max_drawn - measure_structure(root).drawn)
+    # after the markers: they are placed on the outline as written; a stroked shape is split in two only while there is room for one
+    # more under the bound the last ``check_drawn`` applies (marker copies have a budget of their own)
+    fill_rules = resolve_fill_rules(root, lambda: limits.max_drawn + drawn_markers.shapes - measure_structure(root).drawn)
     if fill_rules.unresolved:
         unsupported = merge(unsupported, ("fill.rule",))
     dashes = limit_dashes(root, limits)  # after the path data is normalised, before svg2ooxml expands the dashes
@@ -184,7 +183,8 @@ def prepare_svg(svg_text: str, cfg: BitmapConfig, limits: Limits = DEFAULT_LIMIT
     styled += write_bidi_controls(root)  # unicode-bidi as formatting characters: after the cuts, before the marks
     encoded = encode_texts(root)  # after every text rewrite: what svg2ooxml loses is written into the characters
     collapsed = collapse_wrappers(root, limits)  # last: every step above read the groups as written
-    check_drawn(root, limits)  # every piece of text is a shape of its own by now
+    # every piece of text is a shape of its own by now; marker copies have a budget of their own (``marker_instances.MAX_INSTANCES``)
+    check_drawn(root, replace(limits, max_drawn=limits.max_drawn + drawn_markers.shapes))
     drawn = count_certain(root)
     unfiltered, lost = drop_bitmap_filters(root)  # svg2ooxml would replace the picture by a grey square
     unsupported = merge(unsupported, lost)

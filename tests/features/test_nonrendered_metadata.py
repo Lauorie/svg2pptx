@@ -5,7 +5,7 @@ from typing import Callable
 
 import pytest
 
-from conftest import P, Converted, frame, shapes, text_of, text_shapes
+from conftest import Converted, P, frame, shapes, text_of, text_shapes
 from features.paintkit import solid
 from features.shapegeom import _to_slide as to_slide
 

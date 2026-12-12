@@ -11,8 +11,9 @@ from typing import Callable, List, Sequence, Tuple
 
 import pytest
 
-from conftest import Converted, frame, shapes
+from conftest import Converted, shapes
 from features.paintkit import expected_vertices, has_vertices, outline, solid
+from features.shapegeom import frame_px
 
 Convert = Callable[..., Converted]
 Point = Tuple[float, float]
@@ -55,7 +56,7 @@ def test_a_mid_marker_sits_on_every_interior_vertex(convert: Convert, points: st
     assert len(found) == 1 + len(centres)
     for head, (cx, cy) in zip(found[1:], centres, strict=True):
         assert solid(head)[0] == (0, 0, 255)
-        x, y, w, h = (value / 9525 for value in frame(head))
+        x, y, w, h = frame_px(head)   # on the slide: the markers are in one group with their line
         assert head.find(".//{*}prstGeom").get("prst") == "ellipse", "a circle stays a circle"
         assert (x, y, w, h) == pytest.approx((cx - 3.6, cy - 3.6, 7.2, 7.2), abs=0.05)
 

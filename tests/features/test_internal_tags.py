@@ -3,7 +3,7 @@
 The preparation tags shapes through their ``<title>`` (marked lines, gradient plans, rotated texts); svg2ooxml copies
 a title into the description (alt text) of what it writes, and the slide fixes take the tags out again. A student who
 opens the alt-text pane must never see one. Checked on every part of every package: hand-written cases (among them the
-reviewer's: so many marker copies that the rest is left to the converter), the 50 development files, corpus mutations
+reviewer's: a line whose tag no other fix takes out), the 50 development files, corpus mutations
 of the fuzzer, and paint attributes set to hostile values.
 """
 from __future__ import annotations

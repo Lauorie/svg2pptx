@@ -8,6 +8,7 @@ measured in stroke widths of the marked shape unless ``markerUnits="userSpaceOnU
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple
 
@@ -18,11 +19,14 @@ from .geometry import IDENTITY, Matrix, apply, multiply, parse_transform
 from .lengths import parse_length
 from .outline import Point, outline_of
 
-SHAPES = frozenset("rect circle ellipse line polyline polygon path".split())
+SHAPES = frozenset(["rect", "circle", "ellipse", "line", "polyline", "polygon", "path"])
 CONTAINERS = frozenset(("g", "a", "switch"))
 DEFAULT_SIZE = 3.0
 ALIGN = {"min": 0.0, "mid": 0.5, "max": 1.0}
 Rect = Tuple[float, float, float, float]  # x0, y0, x1, y1
+CURVE_COMMANDS = re.compile(r"[CcSsQqTtAa]")
+ROUND_ASPECT = (0.6, 1.67)   # a curved outline this near to round is an oval line end
+NEAR = 0.2                   # of the size: how near a corner of a diamond is to its axis or waist
 
 
 def _number(text: Optional[str], default: float) -> float:
@@ -195,3 +199,59 @@ def clip_polyline(points: Sequence[Point], clip: Rect) -> List[List[Point]]:
         else:
             runs.append([a, b])
     return runs
+
+
+
+def _corners(points: Sequence[Point], tolerance: float) -> List[Point]:
+    kept: List[Point] = []
+    for point in points:
+        if all(math.dist(point, other) > tolerance for other in kept):
+            kept.append(point)
+    return kept
+
+
+def _convex(points: Sequence[Point]) -> bool:
+    signs = set()
+    for index, point in enumerate(points):
+        following, after = points[(index + 1) % len(points)], points[(index + 2) % len(points)]
+        cross = (following[0] - point[0]) * (after[1] - following[1]) - (following[1] - point[1]) * (after[0] - following[0])
+        if abs(cross) > 1e-9:
+            signs.add(cross > 0)
+    return len(signs) <= 1
+
+
+def native_kind(shape: ContentShape, fit: Matrix) -> Optional[str]:
+    """The native line end a content shape is, as ``slide_fixes`` will read the outline svg2ooxml draws for it; None for no standard head.
+
+    A triangle, a stealth head (four corners, one pointing inwards), a diamond (corners on the axis and on the waist),
+    an open arrow (three corners, not filled) or an oval (curved, filled, nearly round). Anything else - a square, a
+    bar, a star - would stay the converter's own drawing; ``marker_instances`` draws it itself instead.
+    """
+    node = shape.node
+    name = node.tag.rpartition("}")[2]
+    filled = (node.get("fill") or "#000000").strip() != "none"
+    outlines = [([apply(fit, x, y) for x, y in points], closed) for points, closed in shape.polylines()]
+    if len(outlines) != 1 or len(outlines[0][0]) < 3:
+        return None
+    points = outlines[0][0]
+    width = max(p[0] for p in points) - min(p[0] for p in points)
+    height = max(p[1] for p in points) - min(p[1] for p in points)
+    if width <= 0 or height <= 0:
+        return None
+    if name in ("circle", "ellipse") or (name == "path" and CURVE_COMMANDS.search(node.get("d") or "")):
+        return "oval" if filled and ROUND_ASPECT[0] < width / height < ROUND_ASPECT[1] else None
+    if name not in ("path", "polygon", "polyline"):
+        return None  # a rectangle or a line is written as a preset shape, which is no arrowhead outline
+    corners = _corners(points, 0.02 * max(width, height))
+    if not filled:
+        return "arrow" if len(corners) == 3 else None
+    if len(corners) == 3:
+        return "triangle"
+    if len(corners) != 4:
+        return None
+    if not _convex(corners):
+        return "stealth"
+    middle = ((max(p[0] for p in points) + min(p[0] for p in points)) / 2, (max(p[1] for p in points) + min(p[1] for p in points)) / 2)
+    on_axis = sum(abs(p[1] - middle[1]) < NEAR * height for p in corners)
+    on_waist = sum(abs(p[0] - middle[0]) < NEAR * width for p in corners)
+    return "diamond" if on_axis == 2 and on_waist == 2 else None

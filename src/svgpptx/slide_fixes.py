@@ -26,8 +26,16 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from lxml import etree
 
 from .gradient_plans import PaintPlan
+from .marker_groups import group_with_line, identifiers, in_marker_group, name_marker_groups
 from .markers import MARKER_TAG
-from .paint_fixes import PROBE_MITER_LIMIT, TAG_PREFIX, apply_paint_plans, scale_miter_limits, strip_internal_tags, tagged_shapes
+from .paint_fixes import (
+    PROBE_MITER_LIMIT,
+    TAG_PREFIX,
+    apply_paint_plans,
+    scale_miter_limits,
+    strip_internal_tags,
+    tagged_shapes,
+)
 from .text_fixes import apply_text_rotations, strip_text_space_attributes
 from .text_marks import Plan
 from .text_runs import apply_text_marks
@@ -247,15 +255,15 @@ def _unit(start: Point, end: Point) -> Point:
     return ((end[0] - start[0]) / distance, (end[1] - start[1]) / distance) if distance else (1.0, 0.0)
 
 
-def _fix_line(shape: etree._Element, line: etree._Element, quirks: ConverterQuirks) -> Tuple[int, int]:
-    """Rewrite the two ends of one decorated line. Returns (marker shapes removed, marker shapes kept)."""
+def _fix_line(shape: etree._Element, line: etree._Element, quirks: ConverterQuirks) -> Tuple[int, List[etree._Element]]:
+    """Rewrite the two ends of one decorated line. Returns (marker shapes removed, the marker shapes kept)."""
     head, tail = line.find(HEAD), line.find(TAIL)
     at_start, at_end = (tail, head) if quirks.reversed_line_ends else (head, tail)
     styles: Dict[str, Optional[Dict[str, str]]] = {
         "start": dict(at_start.attrib) if at_start is not None else None,
         "end": dict(at_end.attrib) if at_end is not None else None,
     }
-    removed = kept = 0
+    removed, kept = 0, []
     points = _distinct(_path_points(shape), 1.0)
     if quirks.draws_marker_shapes and len(points) >= 2:
         line_width = float(line.get("w") or DEFAULT_LINE_EMU)
@@ -280,7 +288,7 @@ def _fix_line(shape: etree._Element, line: etree._Element, quirks: ConverterQuir
                 shapes_here[0].getparent().remove(shapes_here[0])
                 removed += 1
                 continue
-            kept += len(shapes_here)
+            kept.extend(shapes_here)
             for outline in shapes_here:
                 _drop_inherited_stroke(outline, line)
             if name == "end" and quirks.reversed_end_marker_shapes:
@@ -302,13 +310,17 @@ def fix_slide(slide_xml: bytes, quirks: ConverterQuirks, text_plans: Sequence[Pl
     root = etree.fromstring(slide_xml)
     tagged = tagged_shapes(root)  # before the marker tags are taken out of the descriptions
     lines = removed = kept = gradients = 0
+    spare = identifiers(root)
     for shape in list(root.iter(SHAPE)):
         line = shape.find(f"{SHAPE_PROPERTIES}/{LINE}")
         if line is None or shape.getparent() is None or (line.find(HEAD) is None and line.find(TAIL) is None):
             continue
         if quirks.reversed_line_ends or quirks.draws_marker_shapes:
             removed_here, kept_here = _fix_line(shape, line, quirks)
-            removed, kept, lines = removed + removed_here, kept + kept_here, lines + 1
+            removed, kept, lines = removed + removed_here, kept + len(kept_here), lines + 1
+            if kept_here and not in_marker_group(shape):
+                group_with_line(shape, sorted(kept_here, key=shape.getparent().index), next(spare))  # a student moves the arrow as one thing
+    name_marker_groups(root)  # after the native ends: their outlines are gone from the groups
     for name in root.iter(f"{{{P_NS}}}cNvPr"):
         if (name.get("descr") or "").startswith(MARKER_TAG + ":"):
             del name.attrib["descr"]

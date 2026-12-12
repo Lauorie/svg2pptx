@@ -18,6 +18,7 @@ from PIL import Image
 
 from conftest import EMU, Converted, frame, shapes, svg_document
 from features.paintkit import expected_vertices, has_vertices, outline, render, solid
+from features.shapegeom import frame_px
 from svgpptx.css import inline_css
 from svgpptx.marker_instances import draw_markers
 from svgpptx.paint_cascade import resolve_paint
@@ -168,7 +169,7 @@ def test_a_circle_marker_on_every_vertex_of_a_polygon_stays_a_circle(convert: Co
     dot = marker('<circle cx="5" cy="5" r="4" fill="#080"/>', 'viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5"')
     _, root = convert(f'<polygon points="80,60 300,80 220,220" fill="none" stroke="#c00" stroke-width="2" {ALL}/>', defs=dot)
     polygon, *dots = shapes(root)
-    centres = sorted((round((frame(d)[0] + frame(d)[2] / 2) / EMU), round((frame(d)[1] + frame(d)[3] / 2) / EMU)) for d in dots)
+    centres = sorted((round(frame_px(d)[0] + frame_px(d)[2] / 2), round(frame_px(d)[1] + frame_px(d)[3] / 2)) for d in dots)   # on the slide, groups resolved
     assert centres == sorted([(80, 60), (300, 80), (220, 220), (80, 60)]) and all(d.find(".//{*}prstGeom").get("prst") == "ellipse" for d in dots)
     assert all(frame(d)[2] / EMU == pytest.approx(8.0, abs=0.05) for d in dots), "r 4 of 10 units at 5 x 2 px"
 
