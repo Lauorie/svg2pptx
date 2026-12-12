@@ -852,6 +852,14 @@ tests = [
   "tests/features/test_fill_rule.py::test_a_stroked_shape_keeps_its_own_outline_for_the_stroke",
   "tests/features/test_fill_rule.py::test_curves_survive_when_only_whole_contours_are_dropped",
   "tests/features/test_fill_rule.py::test_contours_that_meet_in_a_vertex_or_share_an_edge_are_reported",
+  "tests/features/test_fill_rule_budget.py::test_a_star_of_many_points_is_decided_within_a_second",
+  "tests/features/test_fill_rule_budget.py::test_a_star_within_the_budget_becomes_its_outline",
+  "tests/features/test_fill_rule_budget.py::test_a_star_over_the_budget_keeps_what_the_converter_draws_and_is_reported",
+  "tests/features/test_fill_rule_budget.py::test_over_the_budget_only_a_real_difference_between_the_rules_is_reported",
+  "tests/features/test_fill_rule_budget.py::test_a_simple_outline_of_many_points_is_left_alone_without_a_report",
+  "tests/features/test_fill_rule_budget.py::test_many_costly_shapes_share_one_budget_and_none_is_passed_over_silently",
+  "tests/features/test_fill_rule_budget.py::test_the_outline_written_for_a_random_polygon_fills_what_nonzero_fills",
+  "tests/features/test_fill_rule_budget.py::test_the_same_for_several_random_contours_in_one_path",
 ]
 note = "fill-rule. evenodd is what DrawingML does. nonzero (the default): nested same-direction contours and self-crossing or mutually crossing contours are rewritten to the outline of the nonzero region (fill_rule; pixel-equal to Chromium in the test, curves become polylines only when contours cross). Contours that touch in a vertex or share an edge are not resolved: drawn even-odd and reported as fill.rule."
 
