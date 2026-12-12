@@ -114,7 +114,12 @@ class _Planner:
             definition = self._definition(node.get(slot) or "")
             if definition is None:
                 continue
-            xml = self._paint(node, slot, definition, matrix, local_box, doc_box)
+            try:
+                xml = self._paint(node, slot, definition, matrix, local_box, doc_box)
+            except (ArithmeticError, ValueError) as error:  # numbers no float holds: the converter's own fill stays, and is reported
+                logger.warning("gradient %s of a %s could not be computed (%r); left as the converter draws it", slot, local(node), error)
+                self.approximate += 1
+                continue
             if xml is not None:
                 found[slot] = xml
         if found:
@@ -130,14 +135,13 @@ class _Planner:
         geometry = definition.geometry(node)
         if local_box is None or doc_box is None or geometry is None:
             return None
-        if not definition.stops or (definition.bbox_units and (local_box[2] <= 0 or local_box[3] <= 0)):
+        if not definition.stops or not definition.paints or (definition.bbox_units and (local_box[2] <= 0 or local_box[3] <= 0)):
             self._flatten(node, slot, None, 1.0)
             return None
         to_shape = definition.transform
         if definition.bbox_units:
             to_shape = multiply((local_box[2], 0.0, 0.0, local_box[3], local_box[0], local_box[1]), to_shape)
-        alpha = (parse_opacity(node.get(f"{slot}-opacity")) or 1.0 if node.get(f"{slot}-opacity") else 1.0) \
-            * (parse_opacity(node.get("opacity")) or 1.0 if node.get("opacity") else 1.0)
+        alpha = _opacity(node, f"{slot}-opacity") * _opacity(node, "opacity")
         stops = definition.stops if len(definition.stops) > 1 else definition.stops * 2
         if definition.kind == "linear":
             xml, exact = linear_xml(geometry, multiply(matrix, to_shape), doc_box, stops, definition.spread, 1.0), True
@@ -161,6 +165,12 @@ class _Planner:
         total = alpha * (1.0 if own is None else own)
         if total < 1.0 - 1e-9:
             node.set(f"{slot}-opacity", fmt_number(round(total, 6)))
+
+
+def _opacity(node: etree._Element, name: str) -> float:
+    """An opacity attribute of a shape as a number; 1 when it is absent or not an opacity (0 is 0)."""
+    value = parse_opacity(node.get(name)) if node.get(name) is not None else None
+    return 1.0 if value is None else value
 
 
 def _with_alpha(xml: str, alpha: float) -> str:

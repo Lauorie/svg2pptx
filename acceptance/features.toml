@@ -820,6 +820,10 @@ tests = [
   "tests/features/test_fill_solid.py::test_fill_opacity_from_a_class_and_from_a_group",
   "tests/features/test_fill_solid.py::test_fill_opacity_leaves_the_outline_opaque",
   "tests/features/test_fill_solid.py::test_fill_opacity_multiplies_with_the_stop_opacity_of_a_gradient",
+  "tests/features/test_gradient_degenerate.py::test_a_gradient_fill_with_opacity_zero_paints_nothing",
+  "tests/features/test_gradient_degenerate.py::test_a_gradient_outline_with_stroke_opacity_zero_paints_nothing_and_the_fill_stays",
+  "tests/features/test_gradient_degenerate.py::test_small_and_clamped_opacities_of_a_gradient_fill",
+  "tests/features/test_gradient_degenerate.py::test_a_flat_gradient_with_opacity_zero_paints_nothing",
 ]
 note = "fill-opacity."
 
@@ -864,6 +868,10 @@ tests = [
   "tests/features/test_fill_gradient.py::test_a_gradient_defined_after_its_use_and_inside_a_group_still_applies",
   "tests/features/test_fill_gradient.py::test_a_single_stop_gradient_paints_that_colour_everywhere",
   "tests/features/test_fill_gradient.py::test_a_diagonal_gradient_on_a_wide_box_follows_the_box",
+  "tests/features/test_gradient_degenerate.py::test_a_degenerate_gradient_vector_is_painted_as_chromium_paints_it",
+  "tests/features/test_gradient_degenerate.py::test_a_degenerate_gradient_transform_is_painted_as_chromium_paints_it",
+  "tests/features/test_gradient_degenerate.py::test_a_gradient_whose_transform_is_not_invertible_paints_nothing",
+  "tests/features/test_gradient_degenerate.py::test_no_degenerate_gradient_on_a_degenerate_shape_ends_the_conversion",
 ]
 note = "linearGradient x1, y1, x2, y2 with its stops, in objectBoundingBox units on any box. The lines of equal colour are mapped as SVG defines (perpendicular in the unit square, not on the page) and written as a:lin with scaled=0 plus stops resampled over the box, so diagonal vectors on non-square boxes are exact too: within 8/255 of Chromium in the tests (axis-aligned <= 6/255). Tests also cover stops, stop-opacity, CSS and defs order."
 

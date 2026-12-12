@@ -4,20 +4,29 @@ An attribute missing on a gradient comes from the gradient its ``href`` points a
 attributes only from a gradient of the same kind. The stops come from the first gradient of the chain that has any.
 A stop offset is clamped to 0..1 and raised to the one before it; ``stop-color="currentColor"`` is the ``color``
 the stop inherits; the alpha of a stop colour multiplies its ``stop-opacity``.
+
+Numbers are read as Chromium (the reference renderer) reads them, in single precision: a length too small for a
+float is zero. ``gradientTransform`` follows the grammar of the ``transform`` attribute; one that breaks it (a unit,
+an unknown function, a number too large for a float) is ignored as a whole, and one that cannot be inverted once its
+numbers are floats makes the gradient paint nothing (``GradientDef.paints`` is False).
 """
 from __future__ import annotations
 
+import struct
 from dataclasses import dataclass
+import math
 from typing import Dict, List, Mapping, Optional, Tuple
 
 from lxml import etree
 
 from .cost import href_target, local
-from .geometry import IDENTITY, Matrix, parse_transform, tag
+from .geometry import IDENTITY, Matrix, tag
 from .lengths import parse_length, to_user_units
 from .paint_values import BLACK, Colour, is_current_colour, parse_colour, parse_opacity
+from .transforms import parse_attribute
 
 MAX_HOPS = 32
+FLOAT_MAX = 3.4028234663852886e38  # the largest single-precision float
 KINDS = {"linearGradient": "linear", "radialGradient": "radial"}
 GEOMETRY = {"linear": ("x1", "y1", "x2", "y2"), "radial": ("cx", "cy", "r", "fx", "fy", "fr")}
 DEFAULTS = {"x1": "0%", "y1": "0%", "x2": "100%", "y2": "0%", "cx": "50%", "cy": "50%", "r": "50%", "fr": "0%"}
@@ -43,6 +52,7 @@ class GradientDef:
     spread: str  # pad / reflect / repeat
     stops: Tuple[GradientStop, ...]
     lengths: Mapping[str, str]  # the geometry attributes that are set somewhere in the chain
+    paints: bool = True  # False: the gradientTransform cannot be inverted, and a browser then paints nothing
 
     def geometry(self, node: etree._Element) -> Optional[Tuple[float, ...]]:
         """x1 y1 x2 y2, or cx cy r fx fy fr, in the gradient's units, for a shape ``node``; None when a length is unusable."""
@@ -55,8 +65,25 @@ class GradientDef:
             number = _fraction(text) if self.bbox_units else to_user_units(node, text, AXES[name])
             if number is None:
                 return None
-            values[name] = number
+            values[name] = single(number)
         return tuple(values[name] for name in GEOMETRY[self.kind])
+
+
+def single(value: float) -> float:
+    """A number as a single-precision float holds it: tiny values become zero, huge ones the largest float."""
+    try:
+        return struct.unpack("f", struct.pack("f", value))[0]
+    except OverflowError:
+        return math.copysign(FLOAT_MAX, value)
+
+
+def gradient_transform(text: Optional[str]) -> Optional[Matrix]:
+    """The matrix of a ``gradientTransform``; the identity when the attribute is invalid; None when it cannot be inverted."""
+    matrix = parse_attribute(text) if text and text.strip() else None
+    if matrix is None or not all(math.isfinite(value) and abs(value) <= FLOAT_MAX for value in matrix):
+        return IDENTITY
+    a, b, c, d, e, f = (single(value) for value in matrix)
+    return (a, b, c, d, e, f) if a * d - b * c != 0 else None
 
 
 def _fraction(text: str) -> Optional[float]:
@@ -115,8 +142,7 @@ def resolve_gradient(gradient: etree._Element, ids: Mapping[str, etree._Element]
 
     lengths = {name: value for name in GEOMETRY[kind] if (value := first(name, True)) is not None}
     spread = (first("spreadMethod") or "pad").strip()
-    transform = first("gradientTransform")
+    transform = gradient_transform(first("gradientTransform"))
     stops = next((found for holder in chain if (found := _stops(holder))), ())
     return GradientDef(kind, (first("gradientUnits") or "objectBoundingBox").strip() != "userSpaceOnUse",
-                       parse_transform(transform) if transform else IDENTITY, spread if spread in ("reflect", "repeat") else "pad",
-                       stops, lengths)
+                       transform or IDENTITY, spread if spread in ("reflect", "repeat") else "pad", stops, lengths, transform is not None)
