@@ -121,11 +121,12 @@ def linear_xml(geometry: Sequence[float], to_doc: Matrix, box: Box, stops: Seque
     vx, vy = x2 - x1, y2 - y1
     inverse = invert(to_doc)
     last = stops[-1]
-    if inverse is None or (vx == 0 and vy == 0):
-        return solid_xml(last.colour, last.alpha * alpha)  # SVG: the area is painted with the last stop
     a, b, c, d = to_doc[:4]
     det = a * d - b * c
-    gx, gy = vx / (vx * vx + vy * vy), vy / (vx * vx + vy * vy)
+    norm = vx * vx + vy * vy
+    if inverse is None or norm == 0 or det == 0 or not (math.isfinite(norm) and math.isfinite(det)):
+        return solid_xml(last.colour, last.alpha * alpha)  # SVG: the area is painted with the last stop
+    gx, gy = vx / norm, vy / norm
     nx, ny = (d * gx - b * gy) / det, (-c * gx + a * gy) / det  # the gradient of t in document space
     width, height = box[2], box[3]
     qx, qy = apply(inverse, box[0] + width / 2, box[1] + height / 2)

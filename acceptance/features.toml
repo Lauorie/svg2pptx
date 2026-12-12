@@ -820,6 +820,10 @@ tests = [
   "tests/features/test_fill_solid.py::test_fill_opacity_from_a_class_and_from_a_group",
   "tests/features/test_fill_solid.py::test_fill_opacity_leaves_the_outline_opaque",
   "tests/features/test_fill_solid.py::test_fill_opacity_multiplies_with_the_stop_opacity_of_a_gradient",
+  "tests/features/test_gradient_degenerate.py::test_a_gradient_fill_with_opacity_zero_paints_nothing",
+  "tests/features/test_gradient_degenerate.py::test_a_gradient_outline_with_stroke_opacity_zero_paints_nothing_and_the_fill_stays",
+  "tests/features/test_gradient_degenerate.py::test_small_and_clamped_opacities_of_a_gradient_fill",
+  "tests/features/test_gradient_degenerate.py::test_a_flat_gradient_with_opacity_zero_paints_nothing",
 ]
 note = "fill-opacity."
 
@@ -848,10 +852,19 @@ tests = [
   "tests/features/test_fill_rule.py::test_a_stroked_shape_keeps_its_own_outline_for_the_stroke",
   "tests/features/test_fill_rule.py::test_curves_survive_when_only_whole_contours_are_dropped",
   "tests/features/test_fill_rule.py::test_contours_that_meet_in_a_vertex_or_share_an_edge_are_reported",
-  "tests/test_robustness_paint.py::test_an_outline_that_crosses_itself_a_few_times_is_still_resolved",
-  "tests/test_robustness_paint.py::test_such_an_outline_converts_at_once_and_is_reported",
+  "tests/features/test_fill_rule_budget.py::test_a_star_of_many_points_is_decided_within_a_second",
+  "tests/features/test_fill_rule_budget.py::test_a_star_within_the_budget_becomes_its_outline",
+  "tests/features/test_fill_rule_budget.py::test_a_star_over_the_budget_keeps_what_the_converter_draws_and_is_reported",
+  "tests/features/test_fill_rule_budget.py::test_over_the_budget_only_a_real_difference_between_the_rules_is_reported",
+  "tests/features/test_fill_rule_budget.py::test_a_simple_outline_of_many_points_is_left_alone_without_a_report",
+  "tests/features/test_fill_rule_budget.py::test_many_costly_shapes_share_one_budget_and_none_is_passed_over_silently",
+  "tests/features/test_fill_rule_budget.py::test_the_outline_written_for_a_random_polygon_fills_what_nonzero_fills",
+  "tests/features/test_fill_rule_budget.py::test_the_same_for_several_random_contours_in_one_path",
+  "tests/features/test_fill_rule_budget.py::test_touching_contours_that_both_rules_fill_alike_are_not_reported",
+  "tests/features/test_fill_rule_budget.py::test_touching_contours_that_the_rules_fill_differently_are_reported",
+  "tests/features/test_fill_rule_budget.py::test_the_two_development_files_the_review_names_are_not_reported",
 ]
-note = "fill-rule. evenodd is what DrawingML does. nonzero (the default): nested same-direction contours and self-crossing or mutually crossing contours are rewritten to the outline of the nonzero region (fill_rule; pixel-equal to Chromium in the test, curves become polylines only when contours cross). Contours that touch in a vertex or share an edge are not resolved: drawn even-odd and reported as fill.rule. So is an outline with more than 4000 crossings or more analysis work than the bound for one shape or one document allows (crossings grow with the square of the points)."
+note = "fill-rule. evenodd is what DrawingML does. nonzero (the default): nested same-direction contours and self-crossing or mutually crossing contours are rewritten to the outline of the nonzero region (fill_rule; pixel-equal to Chromium in the test, curves become polylines only when contours cross). Not resolved, and then drawn even-odd as the converter writes them: contours that touch in a vertex or run along each other, an outline of more than 4000 points, and a shape whose analysis costs more than the budget (150 000 steps a shape, 1.5 million a document, counted inside the algorithm: a 1001-point star with half a million crossings is given up after 0.23 s; a 301-point star with 44 700 crossings is resolved in 0.27 s). Such a shape is reported as fill.rule ONLY when a scan-line check finds that nonzero and even-odd fill different areas of it (two squares sharing an edge, a figure of eight through its own vertex, a hole wound the other way: not reported; overlapping squares on one line: reported) - compared with Chromium's pictures for both rules in the tests. Random self-crossing polygons and multi-contour paths: the even-odd area of the written outline is within 0.5 % of the nonzero area of the original (independent raster). svg2ooxml writes an outline of more than about 800 segments as a metafile picture (filled by the winding rule, but not an editable shape); it is reported as fill.rule too when the rules differ on it."
 
 [[feature]]
 id = "fill.linear-gradient"
@@ -866,6 +879,10 @@ tests = [
   "tests/features/test_fill_gradient.py::test_a_gradient_defined_after_its_use_and_inside_a_group_still_applies",
   "tests/features/test_fill_gradient.py::test_a_single_stop_gradient_paints_that_colour_everywhere",
   "tests/features/test_fill_gradient.py::test_a_diagonal_gradient_on_a_wide_box_follows_the_box",
+  "tests/features/test_gradient_degenerate.py::test_a_degenerate_gradient_vector_is_painted_as_chromium_paints_it",
+  "tests/features/test_gradient_degenerate.py::test_a_degenerate_gradient_transform_is_painted_as_chromium_paints_it",
+  "tests/features/test_gradient_degenerate.py::test_a_gradient_whose_transform_is_not_invertible_paints_nothing",
+  "tests/features/test_gradient_degenerate.py::test_no_degenerate_gradient_on_a_degenerate_shape_ends_the_conversion",
 ]
 note = "linearGradient x1, y1, x2, y2 with its stops, in objectBoundingBox units on any box. The lines of equal colour are mapped as SVG defines (perpendicular in the unit square, not on the page) and written as a:lin with scaled=0 plus stops resampled over the box, so diagonal vectors on non-square boxes are exact too: within 8/255 of Chromium in the tests (axis-aligned <= 6/255). Tests also cover stops, stop-opacity, CSS and defs order."
 
@@ -2651,9 +2668,17 @@ note = "visibility hidden / collapse; a visible child of a hidden group is drawn
 [[feature]]
 id = "nonrendered.metadata"
 group = "nonrendered"
-status = "pending"
-tests = []
-note = "title, desc, metadata are not drawn."
+status = "supported"
+tests = [
+  "tests/features/test_internal_tags.py::test_no_internal_tag_is_left_in_the_package",
+  "tests/features/test_internal_tags.py::test_no_internal_tag_in_any_development_file",
+  "tests/features/test_internal_tags.py::test_no_internal_tag_and_no_internal_error_in_mutated_corpus_files",
+  "tests/features/test_internal_tags.py::test_hostile_paint_values_end_no_conversion_and_leave_no_tag",
+  "tests/features/test_nonrendered_metadata.py::test_title_desc_and_metadata_draw_nothing",
+  "tests/features/test_nonrendered_metadata.py::test_inside_a_text_their_characters_are_not_text",
+  "tests/features/test_nonrendered_metadata.py::test_the_title_and_description_of_a_shape_are_its_alt_text",
+]
+note = "title, desc and metadata draw nothing wherever they stand (document, group, shape, defs, inside a text: no shape, no characters; asserted on the one remaining shape's frame and colour and on the text's characters). svg2ooxml carries a shape's title (and 'title \u2014 desc') into the description (alt text) of the shape it writes. The converter's own tags travel the same way (s2p-mk / s2p-pt / s2p-rot in a title): none is left in any part of any package - hand-written cases, the 50 development files, 150 corpus mutations of the fuzzer and 400 documents with hostile paint values are scanned (review P5: a tag stayed in the alt text when no other fix touched the slide, and on metafile pictures; a text nested in a text even showed it as characters). The title of a line with markers is replaced by the tag and so is not kept as alt text."
 
 [[feature]]
 id = "nonrendered.animation"

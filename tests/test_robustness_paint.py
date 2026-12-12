@@ -1,7 +1,8 @@
 """The paint steps (cascade, ``<use>`` written out, markers drawn, fill rule) under the bounds of the robustness steps.
 
 Found when the two were merged: the paint steps copy subtrees before the bitmap pass has processed the pictures, and
-the analysis of a self-crossing outline grows with the square of its points.
+the shapes they add count against the bound on drawn shapes. (The cost of the fill rule itself is bounded inside
+the algorithm; its tests are in ``tests/features/test_fill_rule_budget.py``.)
 """
 from __future__ import annotations
 
@@ -13,17 +14,15 @@ from pathlib import Path
 from typing import Tuple
 
 import pytest
-from lxml import etree
 from PIL import Image
 
 from conftest import data_uri, pictures, shapes, slide_root
 from svgpptx import ConversionResult, Converter, ErrorCode
 from svgpptx.bitmaps import BitmapConfig
 from svgpptx.copy_allowance import BitmapAllowance
-from svgpptx.fill_rule import DOCUMENT_WORK, nonzero_outline, resolve_fill_rules
+from svgpptx.fill_rule import resolve_fill_rules
 from svgpptx.lenient import parse_svg
 from svgpptx.limits import Limits
-from svgpptx.outline import outline_of
 from svgpptx.prepare import prepare_svg
 
 NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
@@ -112,27 +111,9 @@ def test_an_outline_that_crosses_itself_a_few_times_is_still_resolved() -> None:
     assert resolve_fill_rules(root).resolved == 1
 
 
-@pytest.mark.parametrize("points", [800, 3900])
-def test_an_outline_that_crosses_itself_100000_times_is_not_analysed(points: int) -> None:
-    node = etree.fromstring(f'<path xmlns="http://www.w3.org/2000/svg" d="{zigzag(points)}"/>')
-    started = time.monotonic()
-    assert nonzero_outline(outline_of(node)) == (None, False)
-    assert time.monotonic() - started < 1.0   # was 100 s for 800 points
-
-
 def test_such_an_outline_converts_at_once_and_is_reported(converter: Converter, tmp_path: Path) -> None:
     result, seconds = timed(converter, tmp_path, doc(f'<path d="{zigzag(3900)}" fill="black"/>'))
     assert result.ok and seconds < QUICK and "fill.rule" in result.stats["unsupported"], (result.error_code, seconds)
-
-
-def test_many_outlines_that_each_stay_inside_the_bound_stop_at_the_document_bound() -> None:
-    """Sixty outlines of 0.06 s each: the work of a document is bounded too, the rest is reported."""
-    root, _ = parse_svg(doc("".join(f'<path d="{zigzag(100)}" fill="black"/>' for _ in range(60))))
-    started = time.monotonic()
-    stats = resolve_fill_rules(root)
-    assert time.monotonic() - started < QUICK
-    assert stats.resolved >= 1 and stats.unresolved >= 1 and stats.resolved + stats.unresolved <= 60
-    assert DOCUMENT_WORK < 20_000_000
 
 
 def test_a_stroked_outline_is_split_only_while_the_document_has_room_for_another_shape() -> None:
