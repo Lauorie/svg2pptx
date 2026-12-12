@@ -169,3 +169,53 @@ def test_the_same_for_several_random_contours_in_one_path(seed: int) -> None:
     root, stats, _ = prepared(f'<path d="{data}" fill="#c00"/>')
     assert stats.unresolved == 0
     assert area_error([[(round(x, 4), round(y, 4)) for x, y in loop] for loop in loops], filled_loops(root)) <= 0.005
+
+
+# --- contours that touch: reported only when the two rules fill different areas (review P6) ---------------------------
+
+SAME_FILL = {
+    "the reviewer's figure of eight through its own vertex": "M100 150 C100 50 300 250 300 150 C300 50 100 250 100 150 Z",
+    "two squares side by side that share an edge": "M10 10 H110 V110 H10 Z M110 10 H210 V110 H110 Z",
+    "two squares that meet in a corner": "M10 10 H110 V110 H10 Z M110 110 H200 V200 H110 Z",
+    "a hole wound the other way that touches the rim in a vertex": "M10 10 H210 V210 H10 Z M10 110 L110 160 L110 60 Z",
+    "a bow tie through a vertex": "M40 40 L160 160 L280 40 L280 280 L160 160 L40 280 Z",
+    "a contour drawn twice, there and back": "M10 10 H110 V110 H10 Z M10 10 V110 H110 V10 Z M150 10 H250 V110 H150 Z",
+}
+DIFFERENT_FILL = {
+    "a square over two that meet in a corner": "M10 10 H110 V110 H10 Z M110 110 H200 V200 H110 Z M60 60 H160 V160 H60 Z",
+    "two overlapping squares whose edges lie on one line": "M10 10 H110 V110 H10 Z M60 10 H160 V110 H60 Z",
+    "the same contour twice, wound the same way": "M10 10 H110 V110 H10 Z M10 10 H110 V110 H10 Z",
+    "a square inside that touches the rim in a vertex, wound the same way": "M10 10 H210 V210 H10 Z M10 110 L110 60 L110 160 Z",
+}
+
+
+@pytest.mark.parametrize("name", sorted(SAME_FILL))
+def test_touching_contours_that_both_rules_fill_alike_are_not_reported(name: str, convert: Convert, browser: object, tmp_path: Path) -> None:
+    """Chromium paints the same picture for either rule; the slide keeps the contours and nothing is reported."""
+    from features.paintkit import render  # noqa: PLC0415
+
+    body = f'<path d="{SAME_FILL[name]}" fill="#c00"/>'
+    nonzero = np.asarray(render(browser, body, tmp_path)).astype(int)
+    evenodd = np.asarray(render(browser, body.replace("/>", ' fill-rule="evenodd"/>'), tmp_path)).astype(int)
+    assert int((np.abs(nonzero - evenodd).max(axis=2) > 85).sum()) == 0
+    result, _ = convert(body)
+    assert "fill.rule" not in result.stats["unsupported"] and result.stats["fill_rules_resolved"] == 0
+
+
+@pytest.mark.parametrize("name", sorted(DIFFERENT_FILL))
+def test_touching_contours_that_the_rules_fill_differently_are_reported(name: str, convert: Convert, browser: object, tmp_path: Path) -> None:
+    from features.paintkit import render  # noqa: PLC0415
+
+    body = f'<path d="{DIFFERENT_FILL[name]}" fill="#c00"/>'
+    nonzero = np.asarray(render(browser, body, tmp_path)).astype(int)
+    evenodd = np.asarray(render(browser, body.replace("/>", ' fill-rule="evenodd"/>'), tmp_path)).astype(int)
+    assert int((np.abs(nonzero - evenodd).max(axis=2) > 85).sum()) > 500
+    result, _ = convert(body)
+    assert "fill.rule" in result.stats["unsupported"] and ConversionWarning.UNSUPPORTED_FEATURE in result.warnings
+
+
+@pytest.mark.parametrize("name", ["banana3_images__image10.svg", "banana3_images__image12.svg"])
+def test_the_two_development_files_the_review_names_are_not_reported(name: str, converter, tmp_path: Path) -> None:
+    source = Path(__file__).resolve().parents[2] / "corpora" / "dev_unofficial" / "svg" / name
+    result = converter.convert_file(source, tmp_path / "out.pptx")
+    assert result.ok and "fill.rule" not in result.stats["unsupported"]

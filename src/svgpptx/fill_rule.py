@@ -22,7 +22,8 @@ more than ``SHAPE_STEPS`` (a star with hundreds of thousands of crossings), keep
 every shape once the document has used ``DOCUMENT_STEPS``. Such a shape is drawn even-odd. It is counted as
 ``unresolved`` (reported as ``fill.rule``) only when the two rules really fill different areas of it
 (``rules_differ``, which is cheap and stops only at the deadline on the clock; a shape not looked at is counted too).
-Contours that touch in a vertex or run along each other are not resolved either (``unresolved``).
+Contours that touch in a vertex or run along each other are not resolved either, and are judged the same way: two
+squares that share an edge are filled alike by both rules and are not reported; overlapping ones are.
 """
 from __future__ import annotations
 
@@ -108,7 +109,7 @@ def nonzero_outline(subpaths: Sequence[Subpath], pool: Optional[Budget] = None) 
     try:
         found = crossings(loops, budget)
         if found is None:
-            return None, False
+            return _unanalysed(loops, pool)  # contours that touch or overlap: not resolved
         separate, kept = boundary_loops(loops, found, budget)
     except OverBudget as stopped:
         logger.info("fill rule: a shape of %d points is left as it is (%s budget used up)", sum(len(loop) for loop in loops), stopped)
