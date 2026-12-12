@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" font-family="Arial, sans-serif">
+  <defs>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4f8ef7"/>
+      <stop offset="1" stop-color="#2f5fc4"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#445"/>
+    </marker>
+  </defs>
+  <rect width="960" height="540" fill="#f6f8fb"/>
+  <text x="480" y="70" font-size="34" font-weight="bold" text-anchor="middle" fill="#1d2433">PNG → SVG → editable PPTX</text>
+  <g stroke="#2f5fc4" stroke-width="2">
+    <rect x="70" y="200" width="220" height="130" rx="16" fill="url(#card)"/>
+    <rect x="370" y="200" width="220" height="130" rx="16" fill="#ffffff"/>
+    <rect x="670" y="200" width="220" height="130" rx="16" fill="#ffffff" stroke-dasharray="8 6"/>
+  </g>
+  <g font-size="24" text-anchor="middle">
+    <text x="180" y="273" fill="#ffffff">Image</text>
+    <text x="480" y="260" fill="#1d2433">Layered SVG</text>
+    <text x="480" y="292" font-size="16" fill="#667">shapes · text · pictures</text>
+    <text x="780" y="260" fill="#1d2433">PowerPoint</text>
+    <text x="780" y="292" font-size="16" fill="#667">native, editable</text>
+  </g>
+  <g stroke="#445" stroke-width="3" fill="none" marker-end="url(#arrow)">
+    <line x1="290" y1="265" x2="362" y2="265"/>
+    <line x1="590" y1="265" x2="662" y2="265"/>
+  </g>
+  <circle cx="180" cy="410" r="26" fill="#ffb84d" stroke="#c9862a" stroke-width="2"/>
+  <ellipse cx="480" cy="410" rx="60" ry="26" fill="#7bd6a4" stroke="#3c9c6b" stroke-width="2"/>
+  <path d="M740 436 L780 384 L820 436 Z" fill="#f47c7c" stroke="#c44d4d" stroke-width="2" stroke-linejoin="round"/>
+</svg>
